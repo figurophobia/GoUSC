@@ -233,14 +233,33 @@ const Sound = {
         for (let i = 0; i < Math.min(count, 5); i++) this.stone(0.12 + i * 0.055, 0.4);
     },
 
+    /** Tic seco y suave: se usa al contar el territorio de una partida terminada. */
+    tick(delay = 0, volume = 1) {
+        if (!prefs.sound) return;
+        const ctx = this.ensure();
+        if (!ctx) return;
+        const t = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1080, t);
+        osc.frequency.exponentialRampToValueAtTime(880, t + 0.05);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.07 * volume, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.08);
+    },
+
     /** Campanita para momentos importantes (rival encontrado, fin de partida). */
-    chime(up = true) {
+    chime(up = true, delay = 0) {
         if (!prefs.sound) return;
         const ctx = this.ensure();
         if (!ctx) return;
         const notes = up ? [523.25, 783.99] : [659.25, 440];
         notes.forEach((f, i) => {
-            const t = ctx.currentTime + i * 0.14;
+            const t = ctx.currentTime + delay + i * 0.14;
             const osc = ctx.createOscillator();
             osc.type = 'triangle';
             osc.frequency.value = f;
@@ -407,11 +426,12 @@ const Board = (() => {
     }
 
     /**
-     * opts: { px, dpr, size, board, last, ghost, ghostColor, coords, padRatio, marks }
+     * opts: { px, dpr, size, board, last, ghost, ghostColor, coords, padRatio, marks, fx }
      * board: objeto { "x,y": "B" | "W" } tal y como lo guarda el backend.
+     * fx: efectos transitorios { captures: { items, elapsed }, score: { points, elapsed, static } }.
      */
     function draw(ctx, opts) {
-        const { px, dpr = 1, size, board = {}, last = null, ghost = null, ghostColor = 'B', coords = true, marks = [] } = opts;
+        const { px, dpr = 1, size, board = {}, last = null, ghost = null, ghostColor = 'B', coords = true, marks = [], fx = null } = opts;
         const padRatio = opts.padRatio != null ? opts.padRatio : (coords ? 1.05 : 0.7);
         const m = metrics(px, size, padRatio);
         const end = m.pad + (size - 1) * m.cell;
@@ -477,6 +497,67 @@ const Board = (() => {
             ctx.lineWidth = Math.max(1.5, r * 0.15);
             ctx.strokeStyle = '#d0473b';
             ctx.stroke();
+        }
+
+        // recuento final: los puntos de territorio aparecen como sellos
+        if (fx && fx.score) {
+            const elapsed = fx.score.elapsed || 0;
+            for (const pt of fx.score.points) {
+                let t = 1;
+                if (!fx.score.static) {
+                    t = Math.min(1, Math.max(0, (elapsed - pt.delay) / 240));
+                    if (t <= 0) continue;
+                }
+                const [cx, cy] = toPx(pt.x, pt.y, size, m);
+                const pop = fx.score.static ? 1 : 1 + Math.sin(t * Math.PI) * 0.14;
+                const s = r * 0.8 * pop;
+                ctx.save();
+                ctx.globalAlpha = (fx.score.static ? 0.78 : 0.95) * Math.min(1, t * 2);
+                if (!fx.score.static && t < 1) {
+                    ctx.shadowColor = pt.color === 'B' ? 'rgba(10, 10, 12, .55)' : 'rgba(255, 250, 230, .6)';
+                    ctx.shadowBlur = r * 0.5 * Math.sin(t * Math.PI);
+                }
+                ctx.fillStyle = pt.color === 'B' ? 'rgba(14, 14, 16, .94)' : 'rgba(255, 253, 247, .98)';
+                ctx.strokeStyle = pt.color === 'B' ? 'rgba(255, 248, 232, .38)' : 'rgba(46, 26, 8, .62)';
+                ctx.lineWidth = 1;
+                ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+                ctx.strokeRect(cx - s / 2, cy - s / 2, s, s);
+                ctx.restore();
+            }
+        }
+
+        // captura: la piedra se encoge, se eleva y deja un pulso
+        if (fx && fx.captures) {
+            const elapsed = fx.captures.elapsed || 0;
+            for (const it of fx.captures.items) {
+                const t = Math.min(1, Math.max(0, (elapsed - it.delay) / 520));
+                if (t >= 1) continue;
+                const ease = t * t * (3 - 2 * t);
+                const [cx, cy] = toPx(it.x, it.y, size, m);
+
+                ctx.save();
+                ctx.globalAlpha = (1 - ease) * 0.55;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r * (1 + 1.15 * ease), 0, Math.PI * 2);
+                ctx.lineWidth = Math.max(1.4, r * 0.12 * (1 - ease * 0.5));
+                ctx.strokeStyle = it.color === 'B' ? 'rgba(255, 245, 220, .95)' : 'rgba(60, 40, 15, .85)';
+                ctx.stroke();
+                ctx.restore();
+
+                stone(ctx, cx, cy - r * 0.22 * ease, r * (1 - 0.55 * ease), it.color, 1 - ease, it.x * 31 + it.y * 17);
+
+                for (let k = 0; k < 4; k++) {
+                    const ang = (k / 4) * Math.PI * 2 + (it.x + it.y) * 0.9;
+                    const dist = r * (0.5 + 1.5 * ease);
+                    ctx.beginPath();
+                    ctx.arc(cx + Math.cos(ang) * dist, cy - r * 0.2 * ease + Math.sin(ang) * dist,
+                        Math.max(0.5, r * 0.1 * (1 - ease)), 0, Math.PI * 2);
+                    ctx.fillStyle = it.color === 'B'
+                        ? `rgba(255, 245, 220, ${0.8 * (1 - ease)})`
+                        : `rgba(80, 55, 20, ${0.7 * (1 - ease)})`;
+                    ctx.fill();
+                }
+            }
         }
 
         // marcas del tutorial: libertades, territorio, objetivo y jugada rechazada
@@ -691,6 +772,7 @@ function switchView(viewId) {
     if (leavingGame) {
         state.gameId = null;
         state.game = null;
+        resetBoardFx();
         document.title = BASE_TITLE;
     }
     if (viewId !== 'gameView') window.scrollTo({ top: 0 });
@@ -1282,6 +1364,11 @@ let boardPx = 640;
 let boardDpr = 1;
 let hoverPoint = null;
 let lastGameChatJson = '';
+let captureFx = null;      // piedras capturadas que se desvanecen
+let scoreFx = null;        // territorio revelándose al terminar
+let counting = false;      // hay un recuento en curso (pinta el marcador flotante)
+let fxRaf = 0;
+const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 function boardSize() {
     return state.game ? (SIZE_NUM[state.game.boardSize] || 9) : 9;
@@ -1317,6 +1404,136 @@ function lastMove(g) {
     return null;
 }
 
+/* ------------------------------------------------- animaciones de partida --- */
+
+/** Puntos que había antes y ya no están: las piedras capturadas en la última jugada. */
+function capturedPoints(before, after) {
+    const out = [];
+    for (const key in before) {
+        if (after[key]) continue;
+        const [x, y] = key.split(',').map(Number);
+        if (!Number.isNaN(x) && !Number.isNaN(y)) out.push({ x, y, color: before[key] });
+    }
+    return out;
+}
+
+function resetBoardFx() {
+    captureFx = null;
+    scoreFx = null;
+    counting = false;
+    if (fxRaf) { cancelAnimationFrame(fxRaf); fxRaf = 0; }
+    const box = $('countOverlay');
+    if (box) box.hidden = true;
+}
+
+function startCaptureFx(points) {
+    if (reduceMotion || !points || !points.length) return;
+    captureFx = {
+        start: performance.now(),
+        items: points.slice(0, 24).map((p, i) => ({ ...p, delay: Math.min(i * 45, 380) }))
+    };
+    ensureFxLoop();
+}
+
+/** Territorio del tablero final, ordenado como se lee: de arriba a abajo. */
+function territoryPoints(board, size) {
+    const terr = LocalGo.territory(board, size);
+    const sorted = pts => pts.slice().sort((a, b) =>
+        ((size - 1 - a[1]) * size + a[0]) - ((size - 1 - b[1]) * size + b[0]));
+    return { black: sorted(terr.B), white: sorted(terr.W) };
+}
+
+function startScoreFx(board, size, animate) {
+    const { black, white } = territoryPoints(board, size);
+    const total = black.length + white.length;
+    const per = total ? Math.max(10, Math.min(26, 1100 / total)) : 0;
+    const gap = total ? 320 : 0;
+    const points = [];
+    black.forEach(([x, y], i) => points.push({ x, y, color: 'B', delay: i * per }));
+    const whiteStart = black.length * per + gap;
+    white.forEach(([x, y], i) => points.push({ x, y, color: 'W', delay: whiteStart + i * per }));
+    const revealEnd = points.length ? points[points.length - 1].delay + 240 : 0;
+    const live = !!animate && !reduceMotion && total > 0;
+
+    scoreFx = { points, start: performance.now(), static: !live, revealEnd, total: revealEnd + 900 };
+
+    const overlay = $('countOverlay');
+    if (!live) {
+        overlay.hidden = true;
+        $('countBlack').textContent = String(black.length);
+        $('countWhite').textContent = String(white.length);
+        return;
+    }
+
+    counting = true;
+    scoreFx.counts = { B: 0, W: 0 };
+    $('countBlack').textContent = '0';
+    $('countWhite').textContent = '0';
+    overlay.hidden = false;
+
+    // tics sincronizados con las tandas de puntos + campanita al acabar
+    const step = Math.max(1, Math.ceil(points.length / 26));
+    for (let i = 0; i < points.length; i += step) Sound.tick(points[i].delay / 1000, 0.75);
+    Sound.chime(true, (revealEnd + 80) / 1000);
+
+    ensureFxLoop();
+}
+
+function revealedCount(points, elapsed) {
+    let black = 0;
+    let white = 0;
+    for (const p of points) {
+        if (elapsed < p.delay) continue;
+        if (p.color === 'B') black++; else white++;
+    }
+    return { black, white };
+}
+
+function updateCountOverlay(now) {
+    if (!scoreFx || !counting) return;
+    const c = revealedCount(scoreFx.points, now - scoreFx.start);
+    if (c.black !== scoreFx.counts.B) { scoreFx.counts.B = c.black; $('countBlack').textContent = String(c.black); }
+    if (c.white !== scoreFx.counts.W) { scoreFx.counts.W = c.white; $('countWhite').textContent = String(c.white); }
+}
+
+function finishScoreFx() {
+    if (scoreFx) {
+        scoreFx.static = true;
+        scoreFx.counts = revealedCount(scoreFx.points, Infinity);
+    }
+    counting = false;
+    $('countOverlay').hidden = true;
+}
+
+/** Bucle único mientras haya animaciones activas (captura o recuento final). */
+function ensureFxLoop() {
+    if (fxRaf) return;
+    const step = () => {
+        fxRaf = 0;
+        const now = performance.now();
+        let active = false;
+
+        if (captureFx) {
+            const end = captureFx.items.reduce((m, it) => Math.max(m, it.delay), 0) + 560;
+            if (now - captureFx.start < end) active = true;
+            else captureFx = null;
+        }
+
+        if (scoreFx && !scoreFx.static) {
+            if (now - scoreFx.start < scoreFx.total) {
+                active = true;
+                updateCountOverlay(now);
+            } else {
+                finishScoreFx();
+            }
+        }
+
+        drawBoard();
+        if (active) fxRaf = requestAnimationFrame(step);
+    };
+    fxRaf = requestAnimationFrame(step);
+}
+
 async function openGame(gameId) {
     try {
         const g = await apiFetch(`/games/${gameId}`);
@@ -1324,6 +1541,7 @@ async function openGame(gameId) {
         state.game = null;
         lastGameChatJson = '';
         hoverPoint = null;
+        resetBoardFx();
         $('leaveConfirm').hidden = true;
         switchView('gameView');
         applyGame(g);
@@ -1338,6 +1556,7 @@ $('backToLobbyBtn').addEventListener('click', () => switchView('lobbyView'));
 
 function applyGame(g) {
     const prev = state.game && String(state.game.id) === String(g.id) ? state.game : null;
+    const boardNow = parseBoard(g.boardState);
     state.game = g;
     const mine = myColor(g);
 
@@ -1350,6 +1569,8 @@ function applyGame(g) {
             const caps = (g.capturesBlack + g.capturesWhite) - (prev.capturesBlack + prev.capturesWhite);
             if (last !== '-') {
                 if (caps > 0) Sound.capture(caps); else Sound.stone();
+                const gone = capturedPoints(parseBoard(prev.boardState), boardNow);
+                if (gone.length) startCaptureFx(gone);
             }
             if (last === '-' && mine && g.status === 'ACTIVE' && g.currentTurn === mine) {
                 toast('info', 'Tu rival ha pasado. Si pasas tú también, termina la partida.', 'El rival pasa');
@@ -1389,6 +1610,15 @@ function applyGame(g) {
     renderActions(g, mine);
     renderResult(g, mine);
     renderOverlay(g, mine);
+
+    // --- recuento de territorio al terminar (dos pases) o al abrir una partida acabada
+    if (g.status === 'FINISHED' && g.finalScoreBlack != null) {
+        if (!scoreFx) startScoreFx(boardNow, SIZE_NUM[g.boardSize] || 9, !!prev && prev.status === 'ACTIVE');
+    } else if (scoreFx) {
+        scoreFx = null;
+        counting = false;
+        $('countOverlay').hidden = true;
+    }
 
     // --- chat: el backend solo admite mensajes de jugadores en partidas activas
     const chatOk = !!mine && g.status === 'ACTIVE';
@@ -1649,6 +1879,7 @@ function fitBoard() {
 function drawBoard() {
     const g = state.game;
     const mine = myColor(g);
+    const now = performance.now();
     Board.draw(bctx, {
         px: boardPx,
         dpr: boardDpr,
@@ -1656,7 +1887,15 @@ function drawBoard() {
         board: parseBoard(g ? g.boardState : null),
         last: lastMove(g),
         ghost: hoverPoint && canPlay() ? hoverPoint : null,
-        ghostColor: mine === 'WHITE' ? 'W' : 'B'
+        ghostColor: mine === 'WHITE' ? 'W' : 'B',
+        fx: {
+            captures: captureFx ? { items: captureFx.items, elapsed: now - captureFx.start } : null,
+            score: scoreFx ? {
+                points: scoreFx.points,
+                elapsed: scoreFx.static ? 0 : now - scoreFx.start,
+                static: scoreFx.static
+            } : null
+        }
     });
 }
 
@@ -1976,6 +2215,71 @@ const ls = { idx: 0, board: {}, prev: null, step: 0, turn: 'B', placed: 0, done:
 let learnPx = 640;
 let learnDpr = 1;
 let flashTimer = null;
+let learnCaptureFx = null;
+let learnScoreFx = null;
+let learnFxRaf = 0;
+
+/** Cancela las animaciones pendientes del tablero del tutorial. */
+function resetLearnFx() {
+    learnCaptureFx = null;
+    learnScoreFx = null;
+    if (learnFxRaf) { cancelAnimationFrame(learnFxRaf); learnFxRaf = 0; }
+}
+
+/** Captura en el tutorial: mismas piedras que se encogen y pulso que en partida. */
+function startLearnCaptureFx(points) {
+    if (reduceMotion || !points || !points.length) return;
+    learnCaptureFx = {
+        start: performance.now(),
+        items: points.slice(0, 24).map((p, i) => ({ ...p, delay: Math.min(i * 45, 380) }))
+    };
+    ensureLearnFxLoop();
+}
+
+/** Territorio del tutorial: estático al abrir la lección o revelado al completarla. */
+function setLearnTerritoryFx(animate) {
+    const { black, white } = territoryPoints(ls.board, 9);
+    const total = black.length + white.length;
+    const per = total ? Math.max(10, Math.min(26, 1000 / total)) : 0;
+    const gap = total ? 300 : 0;
+    const points = [];
+    black.forEach(([x, y], i) => points.push({ x, y, color: 'B', delay: i * per }));
+    const whiteStart = black.length * per + gap;
+    white.forEach(([x, y], i) => points.push({ x, y, color: 'W', delay: whiteStart + i * per }));
+    const revealEnd = points.length ? points[points.length - 1].delay + 240 : 0;
+    const live = !!animate && !reduceMotion && total > 0;
+
+    learnScoreFx = { points, start: performance.now(), static: !live, revealEnd, total: revealEnd + 750 };
+    if (!live) return;
+
+    const step = Math.max(1, Math.ceil(points.length / 20));
+    for (let i = 0; i < points.length; i += step) Sound.tick(points[i].delay / 1000, 0.65);
+    ensureLearnFxLoop();
+}
+
+function ensureLearnFxLoop() {
+    if (learnFxRaf) return;
+    const step = () => {
+        learnFxRaf = 0;
+        const now = performance.now();
+        let active = false;
+
+        if (learnCaptureFx) {
+            const end = learnCaptureFx.items.reduce((m, it) => Math.max(m, it.delay), 0) + 560;
+            if (now - learnCaptureFx.start < end) active = true;
+            else learnCaptureFx = null;
+        }
+
+        if (learnScoreFx && !learnScoreFx.static) {
+            if (now - learnScoreFx.start < learnScoreFx.total) active = true;
+            else learnScoreFx.static = true;   // los sellos quedan fijos
+        }
+
+        drawLearn();
+        if (active) learnFxRaf = requestAnimationFrame(step);
+    };
+    learnFxRaf = requestAnimationFrame(step);
+}
 
 function learnDoneSet() {
     try { return new Set(JSON.parse(store.get('gousc_learn') || '[]')); } catch (e) { return new Set(); }
@@ -2009,7 +2313,9 @@ function openLesson(i) {
     clearTimeout(flashTimer);
     const L = LESSONS[i];
     Object.assign(ls, { idx: i, board: setupBoard(L.setup), prev: null, step: 0, turn: 'B', placed: 0, done: false, last: null, flash: null, hover: null, busy: false });
+    resetLearnFx();
     $('lessonFeedback').hidden = true;
+    if (L.showTerritory) setLearnTerritoryFx(false);
     if (!L.free && !L.steps.length) completeLesson(false);
     renderLesson();
 }
@@ -2058,6 +2364,7 @@ function completeLesson(withSound = true) {
     const text = typeof L.done === 'function' ? L.done(ls) : L.done;
     learnFeedback('good', L.steps && !L.steps.length ? text : `<b>¡Bien hecho!</b> ${text}`);
     if (withSound) Sound.chime(true);
+    if (L.showTerritory) setLearnTerritoryFx(true);
 }
 
 /** Muestra una X roja un momento sobre una jugada rechazada. */
@@ -2068,10 +2375,12 @@ function flashPoint(p) {
 }
 
 function applyLearnMove(color, p, res) {
+    const gone = capturedPoints(ls.board, res.board);
     ls.prev = ls.board;
     ls.board = res.board;
     ls.last = p;
     if (res.captured) Sound.capture(res.captured); else Sound.stone();
+    if (gone.length) startLearnCaptureFx(gone);
 }
 
 function learnClick(p) {
@@ -2159,7 +2468,7 @@ function learnMarks() {
         }
         libs.forEach(l => { const [x, y] = l.split(',').map(Number); marks.push({ x, y, type: 'lib' }); });
     }
-    if (L.showTerritory) {
+    if (L.showTerritory && !learnScoreFx) {
         const t = LocalGo.territory(ls.board, 9);
         t.B.forEach(([x, y]) => marks.push({ x, y, type: 'terrB' }));
         t.W.forEach(([x, y]) => marks.push({ x, y, type: 'terrW' }));
@@ -2185,6 +2494,7 @@ function fitLearn() {
 
 function drawLearn() {
     const color = learnColor();
+    const now = performance.now();
     Board.draw(lctx, {
         px: learnPx,
         dpr: learnDpr,
@@ -2193,7 +2503,15 @@ function drawLearn() {
         last: ls.last,
         ghost: !ls.done && !ls.busy && color ? ls.hover : null,
         ghostColor: color || 'B',
-        marks: learnMarks()
+        marks: learnMarks(),
+        fx: {
+            captures: learnCaptureFx ? { items: learnCaptureFx.items, elapsed: now - learnCaptureFx.start } : null,
+            score: learnScoreFx ? {
+                points: learnScoreFx.points,
+                elapsed: learnScoreFx.static ? 0 : now - learnScoreFx.start,
+                static: learnScoreFx.static
+            } : null
+        }
     });
 }
 
