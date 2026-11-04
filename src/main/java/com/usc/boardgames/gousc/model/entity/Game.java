@@ -40,44 +40,44 @@ public class Game {
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
-    private GameStatus status = GameStatus.WAITING;
+    private GameStatus status;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "black_player_id", nullable = false)
     private User blackPlayer;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "white_player_id")
     private User whitePlayer;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "winner_id")
     private User winner;
 
     @Column(nullable = false, columnDefinition = "text")
-    private String boardState = "{}";
+    private String boardState;
 
     @Column(nullable = false, columnDefinition = "text")
-    private String previousBoardState = "{}";
+    private String previousBoardState;
 
     @Column(nullable = false, columnDefinition = "text")
-    private String moveHistory = "";
+    private String moveHistory;
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
-    private StoneColor currentTurn = StoneColor.BLACK;
+    private StoneColor currentTurn;
 
     @Column(nullable = false)
-    private Integer consecutivePasses = 0;
+    private Integer consecutivePasses;
 
     @Column(nullable = false)
-    private Integer capturesBlack = 0;
+    private Integer capturesBlack;
 
     @Column(nullable = false)
-    private Integer capturesWhite = 0;
+    private Integer capturesWhite;
 
     @Column(nullable = false)
-    private Double komi = 6.5;
+    private Double komi;
 
     @Column
     private Double finalScoreBlack;
@@ -92,14 +92,28 @@ public class Game {
     private Integer eloChangeWhite;
 
     @Column(nullable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt;
 
     @Column
     private LocalDateTime finishedAt;
 
+    /**
+     * Partida nueva con sus valores iniciales. El constructor vacío deja todo a
+     * null para poder usar la entidad como sonda de Query By Example.
+     */
     public Game(BoardSize boardSize, GameMode mode, User blackPlayer) {
         this.boardSize = boardSize;
         this.mode = mode;
         this.blackPlayer = blackPlayer;
+        this.status = GameStatus.WAITING;
+        this.boardState = "{}";
+        this.previousBoardState = "{}";
+        this.moveHistory = "";
+        this.currentTurn = StoneColor.BLACK;
+        this.consecutivePasses = 0;
+        this.capturesBlack = 0;
+        this.capturesWhite = 0;
+        this.komi = 6.5;
+        this.createdAt = LocalDateTime.now();
     }
 }

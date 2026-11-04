@@ -15,13 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
-@Transactional
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class FriendshipService {
 
     private final FriendshipRepository friendshipRepository;
     private final UserService userService;
 
+    @Transactional
     public Friendship request(User requester, Long addresseeId)
             throws UserNotFoundException, DuplicateFriendshipException {
         var requesterEntity = userService.entity(requester.id());
@@ -44,6 +45,7 @@ public class FriendshipService {
         return Friendship.from(friendshipRepository.save(friendship));
     }
 
+    @Transactional
     public Friendship accept(Long friendshipId, User current)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
         var friendship = find(friendshipId);
@@ -55,6 +57,7 @@ public class FriendshipService {
         return Friendship.from(friendshipRepository.save(friendship));
     }
 
+    @Transactional
     public Friendship reject(Long friendshipId, User current)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
         var friendship = find(friendshipId);

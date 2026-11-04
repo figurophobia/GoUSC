@@ -12,15 +12,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-
 @Service
-@Transactional
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class UserService {
 
     private final UserRepository userRepository;
 
+    @Transactional
     public User create(User user) throws DuplicateUserException {
         var existing = userRepository.findByUsername(user.username());
         if (existing.isPresent()) {
@@ -53,6 +52,7 @@ public class UserService {
         return userRepository.findAll(page).map(User::from);
     }
 
+    @Transactional
     public User update(Long id, User changes) throws UserNotFoundException, DuplicateUserException {
         var user = userRepository.findById(id)
                 .orElseThrow(() -> new UserNotFoundException(String.valueOf(id)));
@@ -83,6 +83,7 @@ public class UserService {
      * Registra el resultado de una partida rankeada: victoria/derrota y
      * ajuste de ELO para ambos jugadores.
      */
+    @Transactional
     public void recordResult(com.usc.boardgames.gousc.model.entity.User winner,
                              com.usc.boardgames.gousc.model.entity.User loser,
                              int winnerDelta, int loserDelta) {

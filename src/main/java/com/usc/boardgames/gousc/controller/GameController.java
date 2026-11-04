@@ -13,11 +13,15 @@ import com.usc.boardgames.gousc.model.dto.Move;
 import com.usc.boardgames.gousc.model.dto.NewGame;
 import com.usc.boardgames.gousc.model.dto.NewMessage;
 import com.usc.boardgames.gousc.model.dto.Views;
+import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.service.GameService;
 import com.usc.boardgames.gousc.service.MessageService;
 import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -48,21 +52,21 @@ public class GameController {
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<List<Game>> get(
+    public ResponseEntity<Page<Game>> get(
             @RequestParam(value = "status", required = false) GameStatus status,
-            @RequestParam(value = "player", required = false) Long playerId
-    ) throws UserNotFoundException {
-        if (playerId != null) {
-            List<Game> mine = games.listByUser(users.get(playerId));
-            if (status != null) {
-                mine = mine.stream().filter(g -> g.status() == status).toList();
-            }
-            return ResponseEntity.ok(mine);
-        }
-        if (status != null) {
-            return ResponseEntity.ok(games.list(status));
-        }
-        return ResponseEntity.ok(games.listAll());
+            @RequestParam(value = "mode", required = false) GameMode mode,
+            @RequestParam(value = "page", required = false, defaultValue = "0") int page,
+            @RequestParam(value = "size", required = false, defaultValue = "20") int pagesize,
+            @RequestParam(value = "sort", required = false, defaultValue = "-createdAt") List<String> sort
+    ) {
+        return ResponseEntity.ok(games.list(status, mode,
+                PageRequest.of(page, pagesize,
+                        Sort.by(sort.stream()
+                                .map(key -> key.startsWith("-")
+                                        ? Sort.Order.desc(key.substring(1))
+                                        : Sort.Order.asc(key))
+                                .toList()))
+        ));
     }
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -98,9 +102,13 @@ public class GameController {
 
     @GetMapping(path = "{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<List<Message>> getMessages(@PathVariable Long id)
-            throws GameNotFoundException {
-        return ResponseEntity.ok(messages.listGame(id));
+    public ResponseEntity<List<Message>> getMessages(
+            @PathVariable Long id,
+            @RequestParam(value = "before", required = false) Long before,
+            @RequestParam(value = "limit", required = false, defaultValue = "50") int limit
+    ) throws GameNotFoundException {
+        List<Message> page = messages.listGame(id, before, limit);
+        return MessageController.withNextCursor(page, limit);
     }
 
     @PostMapping(path = "{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)

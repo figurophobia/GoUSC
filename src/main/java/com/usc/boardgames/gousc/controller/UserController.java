@@ -6,8 +6,10 @@ import com.usc.boardgames.gousc.exception.DuplicateUserException;
 import com.usc.boardgames.gousc.exception.InvalidCredentialsException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Credentials;
+import com.usc.boardgames.gousc.model.dto.Game;
 import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.dto.Views;
+import com.usc.boardgames.gousc.service.GameService;
 import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -27,6 +29,7 @@ import java.util.List;
 public class UserController {
 
     private final UserService users;
+    private final GameService games;
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
@@ -65,6 +68,12 @@ public class UserController {
     @JsonView(Views.Public.class)
     public ResponseEntity<User> get(@PathVariable Long id) throws UserNotFoundException {
         return ResponseEntity.ok(users.get(id));
+    }
+
+    @GetMapping(path = "{id}/games", produces = MediaType.APPLICATION_JSON_VALUE)
+    @JsonView(Views.Public.class)
+    public ResponseEntity<List<Game>> games(@PathVariable Long id) throws UserNotFoundException {
+        return ResponseEntity.ok(games.listByUser(users.get(id)));
     }
 
     @PutMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)

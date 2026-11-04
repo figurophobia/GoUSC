@@ -9,9 +9,11 @@ import com.usc.boardgames.gousc.model.dto.Views;
 import com.usc.boardgames.gousc.service.MessageService;
 import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.util.List;
 
@@ -34,9 +36,28 @@ public class MessageController {
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<List<Message>> get(@RequestHeader("X-User-Id") Long userId,
-                                             @RequestParam("with") Long with)
-            throws UserNotFoundException {
-        return ResponseEntity.ok(messages.listPrivate(userId, with));
+    public ResponseEntity<List<Message>> get(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam("with") Long with,
+            @RequestParam(value = "before", required = false) Long before,
+            @RequestParam(value = "limit", required = false, defaultValue = "50") int limit
+    ) throws UserNotFoundException {
+        return withNextCursor(messages.listPrivate(userId, with, before, limit), limit);
+    }
+
+    /**
+     * Paginación por cursor sin envoltorio en el cuerpo: si la página está llena,
+     * la cabecera Link (rel="next") apunta a los mensajes anteriores al más viejo.
+     */
+    static ResponseEntity<List<Message>> withNextCursor(List<Message> page, int limit) {
+        if (page.size() < limit) {
+            return ResponseEntity.ok(page);
+        }
+        String next = ServletUriComponentsBuilder.fromCurrentRequest()
+                .replaceQueryParam("before", page.getFirst().id())
+                .build().toUriString();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.LINK, "<" + next + ">; rel=\"next\"")
+                .body(page);
     }
 }

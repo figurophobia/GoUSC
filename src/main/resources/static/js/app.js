@@ -828,8 +828,8 @@ async function loadGames(force) {
     if (inflight.games) return;
     inflight.games = true;
     try {
-        const games = await apiFetch('/games');
-        state.games = games || [];
+        const games = await apiFetch('/games?size=100');
+        state.games = (games && games.content) || [];
         const json = JSON.stringify(state.games);
         if (force || json !== lastGamesJson) {
             lastGamesJson = json;
@@ -1298,7 +1298,7 @@ async function loadHistory(force) {
     if (!state.user || inflight.history) return;
     inflight.history = true;
     try {
-        const games = await apiFetch(`/games?player=${state.user.id}`);
+        const games = await apiFetch(`/users/${state.user.id}/games`);
         state.history = games || [];
         const json = JSON.stringify(state.history);
         if (force || json !== lastHistoryJson) {

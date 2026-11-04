@@ -20,6 +20,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -213,7 +216,56 @@ class ApiTest {
                 .andExpect(jsonPath("$.boardState", containsString("3,3")));
     }
 
+    @Test
+    void gamesAreFilteredByExampleAndPaginated() throws Exception {
+        User black = newUser(), white = newUser();
+        Game active = games.create(black, BoardSize.NINE, GameMode.RANKED);
+        games.join(active.id(), white);
+
+        mvc.perform(get("/games").param("status", "ACTIVE").param("mode", "RANKED").param("size", "1000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].status", everyItem(is("ACTIVE"))))
+                .andExpect(jsonPath("$.content[*].mode", everyItem(is("RANKED"))))
+                .andExpect(jsonPath("$.content[*].id", hasItem(active.id().intValue())))
+                .andExpect(jsonPath("$.page.size").value(1000));
+        mvc.perform(get("/games").param("size", "1"))
+                .andExpect(jsonPath("$.content.length()").value(1));
+    }
+
+    @Test
+    void playerGamesAreListedUnderTheUser() throws Exception {
+        User black = newUser();
+        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
+        mvc.perform(get("/users/{id}/games", black.id()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(g.id()));
+    }
+
     // ------------------------------------------------------- mensajes
+
+    @Test
+    void gameChatIsPaginatedWithACursor() throws Exception {
+        User black = newUser(), white = newUser();
+        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white);
+        for (int i = 1; i <= 3; i++) {
+            mvc.perform(post("/games/{id}/messages", g.id()).header("X-User-Id", black.id())
+                    .contentType(MediaType.APPLICATION_JSON).content(body("{'content':'m" + i + "'}")));
+        }
+
+        String link = mvc.perform(get("/games/{id}/messages", g.id()).param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].content").value("m2"))
+                .andExpect(jsonPath("$[1].content").value("m3"))
+                .andExpect(header().string("Link", containsString("rel=\"next\"")))
+                .andReturn().getResponse().getHeader("Link");
+        String next = link.substring(link.indexOf('<') + 1, link.indexOf('>'));
+
+        mvc.perform(get(next))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].content").value("m1"))
+                .andExpect(header().doesNotExist("Link"));
+    }
 
     @Test
     void messageToYourselfReturns400() throws Exception {

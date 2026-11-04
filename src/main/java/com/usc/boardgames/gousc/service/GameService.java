@@ -13,7 +13,9 @@ import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.model.entity.StoneColor;
 import com.usc.boardgames.gousc.repository.GameRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Example;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -25,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-@Transactional
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class GameService {
 
@@ -35,6 +37,7 @@ public class GameService {
     private final EloService eloService;
     private final ObjectMapper objectMapper;
 
+    @Transactional
     public com.usc.boardgames.gousc.model.dto.Game create(User creator, BoardSize size, GameMode mode)
             throws UserNotFoundException {
         var creatorEntity = userService.entity(creator.id());
@@ -42,6 +45,7 @@ public class GameService {
         return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
     }
 
+    @Transactional
     public com.usc.boardgames.gousc.model.dto.Game join(Long gameId, User joiner)
             throws GameNotFoundException, GameFullException, GameStateException, UserNotFoundException {
         var game = find(gameId);
@@ -59,6 +63,7 @@ public class GameService {
         return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
     }
 
+    @Transactional
     public com.usc.boardgames.gousc.model.dto.Game leave(Long gameId, User user)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
         var game = find(gameId);
@@ -89,16 +94,11 @@ public class GameService {
         return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
     }
 
-    public List<com.usc.boardgames.gousc.model.dto.Game> list(GameStatus status) {
-        return gameRepository.findByStatusOrderByCreatedAtDesc(status).stream()
-                .map(com.usc.boardgames.gousc.model.dto.Game::from)
-                .toList();
-    }
-
-    public List<com.usc.boardgames.gousc.model.dto.Game> listAll() {
-        return gameRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .map(com.usc.boardgames.gousc.model.dto.Game::from)
-                .toList();
+    /** Partidas filtradas por los campos no nulos de la sonda (Query By Example), paginadas. */
+    public Page<com.usc.boardgames.gousc.model.dto.Game> list(GameStatus status, GameMode mode, PageRequest page) {
+        var probe = new Game().setStatus(status).setMode(mode);
+        return gameRepository.findAll(Example.of(probe), page)
+                .map(com.usc.boardgames.gousc.model.dto.Game::from);
     }
 
     public List<com.usc.boardgames.gousc.model.dto.Game> listByUser(User user) throws UserNotFoundException {
@@ -116,6 +116,7 @@ public class GameService {
      * Ejecuta una jugada (colocar piedra o pasar). Valida turno y estado de la
      * partida, aplica las reglas del Go y persiste el nuevo estado.
      */
+    @Transactional
     public com.usc.boardgames.gousc.model.dto.Game playMove(Long gameId, User user,
                                                              com.usc.boardgames.gousc.model.dto.Move move)
             throws GameNotFoundException, GameStateException, InvalidMoveException {
