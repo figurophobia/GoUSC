@@ -14,6 +14,14 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.usc.boardgames.gousc.utils.patch.JsonPatch;
+import com.usc.boardgames.gousc.utils.patch.JsonPatchOperation;
+import jakarta.validation.Validator;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
@@ -22,6 +30,10 @@ public class UserService implements UserDetailsService, UserDetailsPasswordServi
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper;
+    private final Validator validator;
+
+    private static final Set<String> EDITABLE = Set.of("/username", "/email", "/password");
 
     @Transactional
     public User create(User user) throws DuplicateUserException {
@@ -56,27 +68,41 @@ public class UserService implements UserDetailsService, UserDetailsPasswordServi
         return userRepository.findAll(page).map(User::from);
     }
 
+    /**
+     * Modifica el perfil con JSON-Patch (RFC 6902). El parche se aplica sobre los únicos
+     * campos editables; el resto (elo, victorias...) no se pueden tocar desde la API.
+     */
     @Transactional
-    public User update(Long id, User changes) throws UserNotFoundException, DuplicateUserException {
+    public User update(Long id, List<JsonPatchOperation> patch) throws UserNotFoundException, DuplicateUserException {
         var user = userRepository.findById(id)
                 .orElseThrow(() -> new UserNotFoundException(String.valueOf(id)));
-        if (changes.username() != null && !changes.username().isBlank()) {
-            String username = changes.username().trim();
-            if (username.length() < 3 || username.length() > 50) {
-                throw new IllegalArgumentException("El nombre de usuario debe tener entre 3 y 50 caracteres");
-            }
-            if (!username.equals(user.getUsername())) {
-                var existing = userRepository.findByUsername(username);
-                if (existing.isPresent() && !existing.get().getId().equals(id)) {
-                    throw new DuplicateUserException(existing.get());
-                }
-                user.setUsername(username);
+        for (var op : patch) {
+            if (op.path() == null || !EDITABLE.contains(op.path().toString())) {
+                throw new IllegalArgumentException("Solo se pueden modificar " + EDITABLE);
             }
         }
-        if (changes.email() != null) {
-            user.setEmail(changes.email());
+        ObjectNode document = objectMapper.createObjectNode()
+                .put("username", user.getUsername())
+                .put("email", user.getEmail());
+        User changes = objectMapper.treeToValue(JsonPatch.apply(patch, document), User.class);
+
+        // Las mismas restricciones del DTO (@NotBlank, @Size, @Email) que en el registro
+        for (String field : changes.password() != null
+                ? List.of("username", "email", "password") : List.of("username", "email")) {
+            var violations = validator.validateProperty(changes, field);
+            if (!violations.isEmpty()) {
+                throw new IllegalArgumentException(field + ": " + violations.iterator().next().getMessage());
+            }
         }
-        if (changes.password() != null && !changes.password().isBlank()) {
+        if (!changes.username().equals(user.getUsername())) {
+            var existing = userRepository.findByUsername(changes.username());
+            if (existing.isPresent()) {
+                throw new DuplicateUserException(existing.get());
+            }
+            user.setUsername(changes.username());
+        }
+        user.setEmail(changes.email());
+        if (changes.password() != null) {
             user.setPassword(passwordEncoder.encode(changes.password()));
         }
         return User.from(userRepository.save(user));

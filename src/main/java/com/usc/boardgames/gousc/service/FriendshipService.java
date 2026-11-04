@@ -9,8 +9,12 @@ import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.entity.FriendshipStatus;
 import com.usc.boardgames.gousc.repository.FriendshipRepository;
 import lombok.RequiredArgsConstructor;
+import com.usc.boardgames.gousc.utils.patch.JsonPatch;
+import com.usc.boardgames.gousc.utils.patch.JsonPatchOperation;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
@@ -21,6 +25,7 @@ public class FriendshipService {
 
     private final FriendshipRepository friendshipRepository;
     private final UserService userService;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public Friendship request(Long requesterId, Long addresseeId)
@@ -45,28 +50,51 @@ public class FriendshipService {
         return Friendship.from(friendshipRepository.save(friendship));
     }
 
+    /**
+     * Responde a una solicitud con JSON-Patch: {"op":"replace","path":"/status","value":"ACCEPTED"|"REJECTED"}.
+     * Solo el destinatario puede responder, y solo mientras esté pendiente.
+     */
     @Transactional
-    public Friendship accept(Long friendshipId, Long currentId)
-            throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
+    public Friendship update(Long friendshipId, Long currentId, List<JsonPatchOperation> patch)
+            throws FriendshipNotFoundException, FriendshipStateException {
         var friendship = find(friendshipId);
-        requireAddressee(friendship, currentId);
+        if (!friendship.getAddressee().getId().equals(currentId)) {
+            throw new AccessDeniedException("Solo el destinatario puede responder a la solicitud");
+        }
         if (friendship.getStatus() != FriendshipStatus.PENDING) {
             throw new FriendshipStateException(friendshipId, "La solicitud ya fue resuelta");
         }
-        friendship.setStatus(FriendshipStatus.ACCEPTED);
+        for (var op : patch) {
+            if (op.path() == null || !op.path().toString().equals("/status")) {
+                throw new IllegalArgumentException("Solo se puede modificar /status");
+            }
+        }
+        var document = objectMapper.createObjectNode().put("status", friendship.getStatus().name());
+        var status = FriendshipStatus.valueOf(JsonPatch.apply(patch, document).path("status").asString());
+        if (status == FriendshipStatus.PENDING) {
+            throw new IllegalArgumentException("El estado debe ser ACCEPTED o REJECTED");
+        }
+        friendship.setStatus(status);
         return Friendship.from(friendshipRepository.save(friendship));
     }
 
-    @Transactional
-    public Friendship reject(Long friendshipId, Long currentId)
-            throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
+    /** Una solicitud concreta: solo la ven sus dos implicados. */
+    public Friendship get(Long friendshipId, Long currentId) throws FriendshipNotFoundException {
         var friendship = find(friendshipId);
-        requireAddressee(friendship, currentId);
-        if (friendship.getStatus() != FriendshipStatus.PENDING) {
-            throw new FriendshipStateException(friendshipId, "La solicitud ya fue resuelta");
+        if (!friendship.getRequester().getId().equals(currentId)
+                && !friendship.getAddressee().getId().equals(currentId)) {
+            throw new AccessDeniedException("La solicitud no es tuya");
         }
-        friendship.setStatus(FriendshipStatus.REJECTED);
-        return Friendship.from(friendshipRepository.save(friendship));
+        return Friendship.from(friendship);
+    }
+
+    /** Solicitudes enviadas y recibidas del usuario, filtradas por estado si se indica. */
+    public List<Friendship> list(Long userId, FriendshipStatus status) throws UserNotFoundException {
+        var entity = userService.entity(userId);
+        var found = status == null
+                ? friendshipRepository.findByRequesterOrAddressee(entity, entity)
+                : friendshipRepository.findByRequesterAndStatusOrAddresseeAndStatus(entity, status, entity, status);
+        return found.stream().map(Friendship::from).toList();
     }
 
     /** Lista de amigos aceptados (el otro lado de cada relación). */
@@ -81,25 +109,9 @@ public class FriendshipService {
                 .toList();
     }
 
-    /** Solicitudes de amistad recibidas pendientes de respuesta. */
-    public List<Friendship> listPending(Long userId) throws UserNotFoundException {
-        var entity = userService.entity(userId);
-        return friendshipRepository.findByAddresseeAndStatus(entity, FriendshipStatus.PENDING).stream()
-                .map(Friendship::from)
-                .toList();
-    }
-
     private com.usc.boardgames.gousc.model.entity.Friendship find(Long friendshipId)
             throws FriendshipNotFoundException {
         return friendshipRepository.findById(friendshipId)
                 .orElseThrow(() -> new FriendshipNotFoundException(friendshipId));
-    }
-
-    private void requireAddressee(com.usc.boardgames.gousc.model.entity.Friendship friendship, Long currentId)
-            throws FriendshipStateException, UserNotFoundException {
-        if (!friendship.getAddressee().getId().equals(userService.entity(currentId).getId())) {
-            throw new FriendshipStateException(friendship.getId(),
-                    "Solo el destinatario puede responder a la solicitud");
-        }
     }
 }

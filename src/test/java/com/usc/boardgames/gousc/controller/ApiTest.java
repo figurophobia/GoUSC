@@ -33,7 +33,8 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -67,6 +68,7 @@ class ApiTest {
     private UserRepository userRepository;
 
     private static final String REFRESH_COOKIE = "__Secure-RefreshToken";
+    private static final MediaType JSON_PATCH = MediaType.parseMediaType("application/json-patch+json");
 
     private User newUser() throws Exception {
         String name = "api_" + UUID.randomUUID().toString().substring(0, 8);
@@ -159,8 +161,8 @@ class ApiTest {
     @Test
     void editingSomeoneElsesProfileReturns403() throws Exception {
         User owner = newUser(), other = newUser();
-        mvc.perform(put("/users/{id}", owner.id()).with(as(other))
-                        .contentType(MediaType.APPLICATION_JSON).content(body("{'email':'x@usc.gal'}")))
+        mvc.perform(patch("/users/{id}", owner.id()).with(as(other))
+                        .contentType(JSON_PATCH).content(body("[{'op':'replace','path':'/email','value':'x@usc.gal'}]")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.title").value("Acceso denegado"));
     }
@@ -212,7 +214,7 @@ class ApiTest {
         Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
         games.join(g.id(), white.id());
 
-        mvc.perform(post("/games/{id}/join", g.id()).with(as(third)))
+        mvc.perform(post("/games/{id}/players", g.id()).with(as(third)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Partida completa"));
     }
@@ -328,9 +330,98 @@ class ApiTest {
     @Test
     void messageToYourselfReturns400() throws Exception {
         User u = newUser();
-        mvc.perform(post("/messages").param("to", String.valueOf(u.id())).with(as(u))
-                        .contentType(MediaType.APPLICATION_JSON).content(body("{'content':'hola'}")))
+        mvc.perform(post("/messages").with(as(u))
+                        .contentType(MediaType.APPLICATION_JSON).content(body("{'recipientId':" + u.id() + ",'content':'hola'}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("No puedes enviarte un mensaje a ti mismo"));
+    }
+
+    @Test
+    void privateMessageReturns201AndOnlyItsParticipantsCanReadIt() throws Exception {
+        User from = newUser(), to = newUser();
+        String location = mvc.perform(post("/messages").with(as(from)).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'recipientId':" + to.id() + ",'content':'hola'}")))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", containsString("/messages/")))
+                .andReturn().getResponse().getHeader("Location");
+
+        mvc.perform(get(location).with(as(to)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").value("hola"));
+        mvc.perform(get(location).with(as(newUser())))
+                .andExpect(status().isForbidden());
+    }
+
+    // ------------------------------------------------------ diseño REST
+
+    @Test
+    void patchProfileWithJsonPatchChangesOnlyEditableFields() throws Exception {
+        User u = newUser();
+        mvc.perform(patch("/users/{id}", u.id()).with(as(u)).contentType(JSON_PATCH)
+                        .content(body("[{'op':'replace','path':'/email','value':'yo@usc.gal'}]")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("yo@usc.gal"))
+                .andExpect(jsonPath("$.username").value(u.username()));
+        mvc.perform(patch("/users/{id}", u.id()).with(as(u)).contentType(JSON_PATCH)
+                        .content(body("[{'op':'replace','path':'/elo','value':3000}]")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch("/users/{id}", u.id()).with(as(u)).contentType(JSON_PATCH)
+                        .content(body("[{'op':'replace','path':'/email','value':'no-es-un-email'}]")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", startsWith("email")));
+    }
+
+    @Test
+    void onlyThePlayerCanLeaveAndOutsidersGet403() throws Exception {
+        User black = newUser(), white = newUser(), outsider = newUser();
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
+
+        mvc.perform(delete("/games/{id}/players/{userId}", g.id(), black.id()).with(as(white)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/games/{id}/moves", g.id()).with(as(outsider))
+                        .contentType(MediaType.APPLICATION_JSON).content(body("{'x':3,'y':3,'pass':false}")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("No eres jugador de esta partida"));
+        mvc.perform(delete("/games/{id}/players/{userId}", g.id(), black.id()).with(as(black)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ABANDONED"))
+                .andExpect(jsonPath("$.winner.id").value(white.id()));
+    }
+
+    @Test
+    void friendshipIsAcceptedWithJsonPatchByTheAddresseeOnly() throws Exception {
+        User requester = newUser(), addressee = newUser();
+        String location = mvc.perform(post("/friendships").with(as(requester)).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'addresseeId':" + addressee.id() + "}")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        mvc.perform(get("/friendships").param("status", "PENDING").with(as(addressee)))
+                .andExpect(jsonPath("$[0].requester.id").value(requester.id()));
+
+        String accept = body("[{'op':'replace','path':'/status','value':'ACCEPTED'}]");
+        mvc.perform(patch(location).with(as(requester)).contentType(JSON_PATCH).content(accept))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(location).with(as(addressee)).contentType(JSON_PATCH).content(accept))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+        mvc.perform(get("/users/{id}/friends", requester.id()).with(as(requester)))
+                .andExpect(jsonPath("$[0].id").value(addressee.id()));
+    }
+
+    @Test
+    void validationErrorsListEveryField() throws Exception {
+        mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'username':'','password':'x','email':'mal'}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].field", hasItem("username")))
+                .andExpect(jsonPath("$.errors[*].field", hasItem("password")))
+                .andExpect(jsonPath("$.errors[*].field", hasItem("email")));
+    }
+
+    @Test
+    void sortingByAnUnknownFieldReturns400() throws Exception {
+        mvc.perform(get("/users").param("sort", "-noExiste").with(as(newUser())))
+                .andExpect(status().isBadRequest());
     }
 }

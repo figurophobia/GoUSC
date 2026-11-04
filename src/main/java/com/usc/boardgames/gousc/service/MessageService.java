@@ -2,6 +2,8 @@ package com.usc.boardgames.gousc.service;
 
 import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
+import com.usc.boardgames.gousc.exception.MessageNotFoundException;
+import com.usc.boardgames.gousc.exception.NotAPlayerException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Message;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
@@ -9,6 +11,7 @@ import com.usc.boardgames.gousc.repository.GameRepository;
 import com.usc.boardgames.gousc.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,23 +43,33 @@ public class MessageService {
     /** Mensaje en el chat de una partida (solo jugadores). */
     @Transactional
     public Message sendGame(Long gameId, Long senderId, String content)
-            throws GameNotFoundException, GameStateException, UserNotFoundException {
+            throws GameNotFoundException, GameStateException, NotAPlayerException, UserNotFoundException {
         var game = gameRepository.findById(gameId)
                 .orElseThrow(() -> new GameNotFoundException(gameId));
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
         }
-        var senderEntity = userService.entity(senderId);
-        boolean isPlayer = game.getBlackPlayer().getId().equals(senderEntity.getId())
-                || (game.getWhitePlayer() != null
-                    && game.getWhitePlayer().getId().equals(senderEntity.getId()));
-        if (!isPlayer) {
-            throw new GameStateException(gameId, "No participas en esta partida");
+        if (!isPlayer(game, senderId)) {
+            throw new NotAPlayerException(gameId);
         }
+        var senderEntity = userService.entity(senderId);
 
         var message = new com.usc.boardgames.gousc.model.entity.Message(
                 senderEntity, null, game, content);
         return Message.from(messageRepository.save(message));
+    }
+
+    /** Un mensaje concreto: lo ven el remitente, el destinatario o los jugadores de su partida. */
+    public Message get(Long messageId, Long userId) throws MessageNotFoundException {
+        var message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new MessageNotFoundException(messageId));
+        boolean allowed = message.getSender().getId().equals(userId)
+                || (message.getRecipient() != null && message.getRecipient().getId().equals(userId))
+                || (message.getGame() != null && isPlayer(message.getGame(), userId));
+        if (!allowed) {
+            throw new AccessDeniedException("No puedes leer este mensaje");
+        }
+        return Message.from(message);
     }
 
     /** Conversación privada entre dos usuarios: página de mensajes anteriores al cursor, en orden cronológico. */
@@ -73,6 +86,11 @@ public class MessageService {
         }
         return chronological(messageRepository.findByGameIdAndIdLessThanOrderByIdDesc(
                 gameId, cursor(before), Limit.of(limit)));
+    }
+
+    private static boolean isPlayer(com.usc.boardgames.gousc.model.entity.Game game, Long userId) {
+        return game.getBlackPlayer().getId().equals(userId)
+                || (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(userId));
     }
 
     /** Sin cursor se empieza por el mensaje más reciente. */

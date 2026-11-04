@@ -197,6 +197,11 @@ async function toError(res) {
     return err;
 }
 
+/** Opciones de fetch para un PATCH con JSON-Patch (RFC 6902). */
+function jsonPatch(operations) {
+    return { method: 'PATCH', headers: { 'Content-Type': 'application/json-patch+json' }, body: JSON.stringify(operations) };
+}
+
 async function apiFetch(path, options = {}, retried = false) {
     const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
     const isAuth = path.startsWith('/auth/');
@@ -970,7 +975,7 @@ $('gamesList').addEventListener('click', async (e) => {
 
 async function joinGame(id) {
     try {
-        await apiFetch(`/games/${id}/join`, { method: 'POST' });
+        await apiFetch(`/games/${id}/players`, { method: 'POST' });
         Sound.chime(true);
         toast('success', `Juegas con blancas en la partida #${id}. ¡Suerte!`, 'Te has unido');
         await openGame(id);
@@ -1096,12 +1101,15 @@ function renderRanking() {
 let lastFriendsJson = '';
 
 async function loadFriends(force) {
-    if (inflight.friends) return;
+    if (inflight.friends || !state.user) return;
     inflight.friends = true;
     try {
-        const [friends, pending] = await Promise.all([apiFetch('/friendships'), apiFetch('/friendships/pending')]);
+        const [friends, pending] = await Promise.all([
+            apiFetch(`/users/${state.user.id}/friends`),
+            apiFetch('/friendships?status=PENDING')]);
         state.friends = friends || [];
-        state.pending = pending || [];
+        // Solo las recibidas: las enviadas también salen como PENDING pero no se pueden responder
+        state.pending = (pending || []).filter(p => p.addressee && p.addressee.id === state.user.id);
         const badge = $('pendingBadge');
         badge.textContent = state.pending.length;
         badge.hidden = state.pending.length === 0;
@@ -1150,7 +1158,8 @@ $('pendingList').addEventListener('click', async (e) => {
     if (!btn) return;
     const accept = btn.dataset.action === 'accept';
     try {
-        await apiFetch(`/friendships/${btn.dataset.id}/${accept ? 'accept' : 'reject'}`, { method: 'POST' });
+        await apiFetch(`/friendships/${btn.dataset.id}`,
+            jsonPatch([{ op: 'replace', path: '/status', value: accept ? 'ACCEPTED' : 'REJECTED' }]));
         toast(accept ? 'success' : 'info', accept ? 'Ya sois amigos.' : 'Solicitud rechazada.', 'Amigos');
         loadFriends(true);
     } catch (err) { toast('error', err.message, err.title || 'No se pudo procesar'); }
@@ -1245,7 +1254,7 @@ $('privateChatForm').addEventListener('submit', async (e) => {
     const content = input.value.trim();
     if (!state.chatWith || !content) return;
     try {
-        await apiFetch(`/messages?to=${state.chatWith}`, { method: 'POST', body: JSON.stringify({ content }) });
+        await apiFetch('/messages', { method: 'POST', body: JSON.stringify({ recipientId: state.chatWith, content }) });
         input.value = '';
         await loadPrivateChat(true);
     } catch (err) { toast('error', err.message, err.title || 'No se pudo enviar el mensaje'); }
@@ -1333,7 +1342,8 @@ $('profileForm').addEventListener('submit', async (e) => {
     if (!Object.keys(body).length) { toast('info', 'No hay cambios que guardar.', 'Perfil'); return; }
 
     try {
-        const updated = await apiFetch(`/users/${state.user.id}`, { method: 'PUT', body: JSON.stringify(body) });
+        const updated = await apiFetch(`/users/${state.user.id}`, jsonPatch(
+            Object.entries(body).map(([field, value]) => ({ op: 'replace', path: '/' + field, value }))));
         state.user = { ...state.user, ...updated };
         saveUser();
         syncUserUI();
@@ -1879,7 +1889,7 @@ $('leaveYes').addEventListener('click', () => leaveGame(false));
 async function leaveGame(cancelOnly) {
     if (!state.gameId) return;
     try {
-        const g = await apiFetch(`/games/${state.gameId}/leave`, { method: 'POST' });
+        const g = await apiFetch(`/games/${state.gameId}/players/${state.user.id}`, { method: 'DELETE' });
         $('leaveConfirm').hidden = true;
         if (cancelOnly) {
             toast('info', 'La sala se ha cerrado.', 'Sala cancelada');

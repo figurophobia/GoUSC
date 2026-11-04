@@ -116,11 +116,11 @@ Cuando `app` aparece como **`healthy`**, abre **http://localhost:8080** en esa m
 Internet: un servidor o VPS con IP pública, abrir el puerto en el router, o una VPN de
 malla tipo Tailscale/ZeroTier en la que todos estén conectados.
 
-> **Seguridad.** El proyecto identifica a los usuarios con la cabecera `X-User-Id` y
-> guarda las contraseñas en texto plano (decisiones de clase, ver
-> [backend.md §6](backend.md#6-decisiones-técnicas)). Está bien para una red de confianza
-> o una demo; **no lo expongas a Internet abierto** sin añadir antes autenticación real
-> (JWT) y HTTPS.
+> **Seguridad.** La API usa JWT y contraseñas con BCrypt, pero el despliegue va por HTTP
+> (por eso `AUTH_COOKIE_SECURE=false`). Está bien para una red de confianza o una demo;
+> **no lo expongas a Internet abierto** sin HTTPS. Sin `keystore.location` la clave de firma
+> se genera al arrancar: al reiniciar el contenedor los access tokens dejan de valer y el
+> navegador los renueva solo con el refresh token (que está en la base de datos).
 
 ---
 
@@ -196,7 +196,7 @@ flowchart LR
 | **Jar extraído por capas** | Las librerías (50 MB) van en una capa y el código propio (≈ 120 KB) en otra: una versión nueva solo cambia la capa pequeña. |
 | **Tests fuera del build** | Los tests necesitan PostgreSQL; se ejecutan con `./mvnw test` antes de desplegar, no dentro de Docker. |
 | **Usuario sin privilegios** | El proceso Java corre como `gousc` (uid 1001), no como root. |
-| **`HEALTHCHECK`** | Docker comprueba cada 15 s que `GET /users/ranking` responde; así `ps` muestra `healthy` y se detecta si la app se cuelga. |
+| **`HEALTHCHECK`** | Docker comprueba cada 15 s que `GET /actuator/health` responde; así `ps` muestra `healthy` y se detecta si la app se cuelga. |
 | **`MaxRAMPercentage=75`** | La JVM ajusta su memoria al límite del contenedor en lugar de a la RAM total de la máquina. |
 | **Sin DevTools ni Docker Compose en el jar** | `spring-boot-maven-plugin` los excluye del jar final: son solo de desarrollo. |
 
@@ -229,7 +229,7 @@ Solo hay que evitar usar el puerto 8080 con los dos a la vez (o cambiar `GOUSC_P
 | `Bind for 0.0.0.0:8080 failed: port is already allocated` | Otro programa usa el 8080 (p. ej. `./mvnw spring-boot:run`). Páralo o pon `GOUSC_PORT=8081` en `.env`. |
 | `app` se queda en `starting` o pasa a `unhealthy` | Mira `docker compose -f compose.prod.yaml logs app`. Lo habitual es un error de conexión a la base de datos (contraseña cambiada después de crear el volumen: ver §4). |
 | `password authentication failed for user "gousc"` | Cambiaste `POSTGRES_PASSWORD` con el volumen ya creado. Pon la contraseña original o empieza de cero con `down -v`. |
-| Desde otra máquina no carga | Comprueba la IP (`hostname -I`), que ambas máquinas están en la misma red y el cortafuegos (§3). Desde la propia máquina, `curl http://localhost:8080/users/ranking` debe responder. |
+| Desde otra máquina no carga | Comprueba la IP (`hostname -I`), que ambas máquinas están en la misma red y el cortafuegos (§3). Desde la propia máquina, `curl http://localhost:8080/actuator/health` debe responder. |
 | Cambié código y no se ve | Hay que reconstruir: `docker compose -f compose.prod.yaml up -d --build`. En el navegador, recarga forzada (Ctrl+Shift+R). |
 | Quiero empezar con la base de datos vacía | `docker compose -f compose.prod.yaml down -v` y vuelve a hacer `up -d`. |
 

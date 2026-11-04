@@ -122,32 +122,37 @@ GoUSC/
 
 ## API REST (resumen)
 
-Autenticación: sin spring-security. El cliente identifica al usuario con la cabecera
-**`X-User-Id`** tras hacer login en `POST /users/login`.
+Autenticación con **JWT** (Spring Security + jjwt, firma RSA). `POST /auth/login` devuelve
+204 con el token en la cabecera `Authorization: Bearer …` (15 min) y un refresh token en una
+cookie HttpOnly (`/auth/refresh` lo rota). El resto de rutas exigen el token; el usuario sale
+del propio token. Contraseñas cifradas con BCrypt; roles `USER` y `ADMIN`.
 
 | Método | Ruta | Qué hace |
 |--------|------|----------|
-| POST | `/users` | Registro (201 + `Location`) |
-| POST | `/users/login` | Login por usuario+contraseña (401 si no coinciden) |
-| GET | `/users?page&size&sort` | Listado paginado |
-| GET | `/users/ranking` | Clasificación por ELO |
-| GET / PUT | `/users/{id}` | Consulta / actualización (nombre, email, contraseña) |
-| POST | `/games` | Crear partida (WAITING) |
-| GET | `/games?status&player` | Listar partidas (todas, por estado o por jugador) |
+| POST | `/auth/register` | Registro (201 + `Location`) |
+| POST | `/auth/login` | Login (204 + `Authorization` + cookie de refresh; 401 si no coinciden) |
+| POST | `/auth/refresh` · `/auth/logout` | Renovar el token / cerrar sesión |
+| GET | `/users?page&size&sort` | Listado paginado; ranking con `sort=-elo` |
+| GET | `/users/{id}` | Consulta |
+| PATCH | `/users/{id}` | JSON-Patch sobre `/username`, `/email`, `/password` (solo el propio usuario o ADMIN) |
+| GET | `/users/{id}/games` · `/users/{id}/friends` | Partidas / amigos de un usuario |
+| POST | `/games` | Crear partida (201, WAITING) |
+| GET | `/games?status&mode&page&size&sort` | Listado paginado y filtrado (por defecto `sort=-createdAt`) |
 | GET | `/games/{id}` | Detalle (tablero serializado en JSON) |
-| POST | `/games/{id}/join` | Unirse (pasa a ACTIVE) |
-| POST | `/games/{id}/leave` | Abandonar (ABANDONED, gana el rival si había juego) |
+| POST | `/games/{id}/players` | Unirse (pasa a ACTIVE) |
+| DELETE | `/games/{id}/players/{userId}` | Abandonar (ABANDONED, gana el rival si había juego) |
 | POST | `/games/{id}/moves` | Jugada: `{x,y,pass:false}` o `{pass:true}` |
-| GET / POST | `/games/{id}/messages` | Chat de la partida |
-| POST | `/friendships` | Enviar solicitud (`{addresseeId}`) |
-| POST | `/friendships/{id}/accept` · `/reject` | Responder solicitud |
-| GET | `/friendships` · `/friendships/pending` | Amigos / solicitudes recibidas |
-| POST | `/messages?to={id}` | Mensaje privado |
-| GET | `/messages?with={id}` | Conversación privada |
+| GET / POST | `/games/{id}/messages?before&limit` | Chat de la partida (cursor + cabecera `Link`) |
+| POST | `/friendships` | Enviar solicitud (`{addresseeId}`, 201) |
+| GET | `/friendships?status=PENDING` · `/friendships/{id}` | Mis solicitudes / una solicitud |
+| PATCH | `/friendships/{id}` | Responder: `[{"op":"replace","path":"/status","value":"ACCEPTED"}]` |
+| POST | `/messages` | Mensaje privado (`{recipientId, content}`, 201 + `Location`) |
+| GET | `/messages?with={id}&before&limit` · `/messages/{id}` | Conversación privada / un mensaje |
 
 Errores en formato `application/problem+json` (`type`, `title`, `detail`, `status`,
-`instance`): 404 inexistente, 409 duplicado/estado inválido, 400 jugada inválida,
-401 credenciales. Detalle completo en la [guía de API](docs/backend.md#3-api-rest).
+`instance`): 400 petición o jugada inválida (los de validación con `errors[]`),
+401 sin token o credenciales incorrectas, 403 sin permiso o no eres jugador,
+404 inexistente, 409 duplicado o estado inválido.
 
 ## Documentación
 
@@ -164,10 +169,8 @@ Errores en formato `application/problem+json` (`type`, `title`, `detail`, `statu
 
 Las seis fases del plan están hechas. Lo que faltaría para ir más allá:
 
-1. **Seguridad real.** Hoy cualquiera puede hacerse pasar por otro usuario con la cabecera
-   `X-User-Id` y las contraseñas se guardan sin cifrar. Haría falta autenticación con
-   JWT, contraseñas cifradas con BCrypt y HTTPS. Hasta entonces no conviene abrir GoUSC a
-   Internet; para clase o una red local vale.
+1. **HTTPS.** La autenticación ya es JWT con BCrypt, pero para abrir GoUSC a Internet
+   haría falta servirlo por HTTPS (y `AUTH_COOKIE_SECURE=true`).
 2. **Tiempo real.** Las partidas y el chat se refrescan consultando al servidor cada
    2,5 s; con WebSockets o SSE llegarían al instante.
 3. **Extras opcionales:** reloj de partida y publicar la imagen en GitHub (GHCR)

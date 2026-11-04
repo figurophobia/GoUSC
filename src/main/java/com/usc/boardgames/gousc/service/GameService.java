@@ -4,6 +4,7 @@ import com.usc.boardgames.gousc.exception.GameFullException;
 import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
 import com.usc.boardgames.gousc.exception.InvalidMoveException;
+import com.usc.boardgames.gousc.exception.NotAPlayerException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.entity.BoardSize;
 import com.usc.boardgames.gousc.model.entity.Game;
@@ -64,7 +65,7 @@ public class GameService {
 
     @Transactional
     public com.usc.boardgames.gousc.model.dto.Game leave(Long gameId, Long userId)
-            throws GameNotFoundException, GameStateException, UserNotFoundException {
+            throws GameNotFoundException, GameStateException, NotAPlayerException {
         var game = find(gameId);
         if (game.getStatus() == GameStatus.FINISHED || game.getStatus() == GameStatus.ABANDONED) {
             throw new GameStateException(gameId, "La partida ya ha terminado");
@@ -76,7 +77,7 @@ public class GameService {
         } else if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(userId)) {
             color = StoneColor.WHITE;
         } else {
-            throw new GameStateException(gameId, "No participas en esta partida");
+            throw new NotAPlayerException(gameId);
         }
 
         game.setStatus(GameStatus.ABANDONED).setFinishedAt(LocalDateTime.now());
@@ -118,7 +119,7 @@ public class GameService {
     @Transactional
     public com.usc.boardgames.gousc.model.dto.Game playMove(Long gameId, Long userId,
                                                              com.usc.boardgames.gousc.model.dto.Move move)
-            throws GameNotFoundException, GameStateException, InvalidMoveException {
+            throws GameNotFoundException, GameStateException, InvalidMoveException, NotAPlayerException {
         var game = find(gameId);
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
@@ -206,14 +207,14 @@ public class GameService {
                 .orElseThrow(() -> new GameNotFoundException(gameId));
     }
 
-    private StoneColor colorOf(Game game, Long userId) throws GameStateException {
+    private StoneColor colorOf(Game game, Long userId) throws NotAPlayerException {
         if (game.getBlackPlayer().getId().equals(userId)) {
             return StoneColor.BLACK;
         }
         if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(userId)) {
             return StoneColor.WHITE;
         }
-        throw new GameStateException(game.getId(), "No participas en esta partida");
+        throw new NotAPlayerException(game.getId());
     }
 
     private void appendMove(Game game, String entry) {

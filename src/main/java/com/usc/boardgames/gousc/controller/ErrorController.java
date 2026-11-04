@@ -9,6 +9,10 @@ import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
 import com.usc.boardgames.gousc.exception.InvalidRefreshTokenException;
 import com.usc.boardgames.gousc.exception.InvalidMoveException;
+import com.usc.boardgames.gousc.exception.MessageNotFoundException;
+import com.usc.boardgames.gousc.exception.NotAPlayerException;
+import com.usc.boardgames.gousc.utils.patch.exceptions.JsonPatchFailedException;
+import org.springframework.data.core.PropertyReferenceException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -24,6 +28,7 @@ import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBui
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.net.URI;
+import java.util.Map;
 
 @RestControllerAdvice
 public class ErrorController extends ResponseEntityExceptionHandler {
@@ -90,6 +95,26 @@ public class ErrorController extends ResponseEntityExceptionHandler {
         error.setDetail("No existe ninguna partida con id " + ex.getGameId());
         error.setType(uri("game-not-found"));
         error.setTitle("Partida no encontrada");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(NotAPlayerException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponse handle(NotAPlayerException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        error.setDetail("No participas en la partida " + ex.getGameId());
+        error.setType(uri("not-a-player"));
+        error.setTitle("No eres jugador de esta partida");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(MessageNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorResponse handle(MessageNotFoundException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+        error.setDetail("No existe ningún mensaje con id " + ex.getMessageId());
+        error.setType(uri("message-not-found"));
+        error.setTitle("Mensaje no encontrado");
         return ErrorResponse.builder(ex, error).build();
     }
 
@@ -165,6 +190,28 @@ public class ErrorController extends ResponseEntityExceptionHandler {
         return ErrorResponse.builder(ex, error).build();
     }
 
+    @ExceptionHandler(JsonPatchFailedException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handle(JsonPatchFailedException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        error.setDetail(ex.getMessage());
+        error.setType(uri("patch-failed"));
+        error.setTitle("No se pudo aplicar el parche");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    /** ?sort= con un campo que no existe en la entidad. */
+    @ExceptionHandler(PropertyReferenceException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handle(PropertyReferenceException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        error.setDetail("No se puede ordenar por '" + ex.getPropertyName() + "'");
+        error.setType(uri("bad-request"));
+        error.setTitle("Petición inválida");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    /** Validación de @Valid: además del primer error en detail, la lista completa en errors[]. */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             org.springframework.web.bind.MethodArgumentNotValidException ex,
@@ -172,13 +219,15 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             org.springframework.http.HttpStatusCode status,
             org.springframework.web.context.request.WebRequest request) {
         ProblemDetail error = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        String detail = ex.getBindingResult().getFieldErrors().stream()
-                .map(e -> e.getField() + ": " + (e.getDefaultMessage() != null ? e.getDefaultMessage() : "campo inválido"))
-                .findFirst()
-                .orElse("Datos de entrada inválidos");
-        error.setDetail(detail);
+        var errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(e -> Map.of("field", e.getField(),
+                        "message", e.getDefaultMessage() != null ? e.getDefaultMessage() : "campo inválido"))
+                .toList();
+        error.setDetail(errors.isEmpty() ? "Datos de entrada inválidos"
+                : errors.getFirst().get("field") + ": " + errors.getFirst().get("message"));
         error.setType(uri("bad-request"));
         error.setTitle("Petición inválida");
+        error.setProperty("errors", errors);
         return ResponseEntity.badRequest().body(error);
     }
 

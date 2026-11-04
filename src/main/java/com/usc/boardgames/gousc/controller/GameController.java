@@ -6,6 +6,7 @@ import com.usc.boardgames.gousc.exception.GameFullException;
 import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
 import com.usc.boardgames.gousc.exception.InvalidMoveException;
+import com.usc.boardgames.gousc.exception.NotAPlayerException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Game;
 import com.usc.boardgames.gousc.model.dto.Message;
@@ -23,6 +24,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -74,7 +76,8 @@ public class GameController {
         return ResponseEntity.ok(games.get(id));
     }
 
-    @PostMapping(path = "{id}/join", produces = MediaType.APPLICATION_JSON_VALUE)
+    /** Unirse a una partida: el jugador autenticado ocupa el hueco de las blancas. */
+    @PostMapping(path = "{id}/players", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> join(@PathVariable Long id,
                                      @AuthenticationPrincipal Long userId)
@@ -82,11 +85,12 @@ public class GameController {
         return ResponseEntity.ok(games.join(id, userId));
     }
 
-    @PostMapping(path = "{id}/leave", produces = MediaType.APPLICATION_JSON_VALUE)
+    /** Abandonar una partida: cada jugador solo puede sacarse a sí mismo. */
+    @DeleteMapping(path = "{id}/players/{userId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("#userId == principal")
     @JsonView(Views.Public.class)
-    public ResponseEntity<Game> leave(@PathVariable Long id,
-                                      @AuthenticationPrincipal Long userId)
-            throws GameNotFoundException, GameStateException, UserNotFoundException {
+    public ResponseEntity<Game> leave(@PathVariable Long id, @PathVariable Long userId)
+            throws GameNotFoundException, GameStateException, NotAPlayerException {
         return ResponseEntity.ok(games.leave(id, userId));
     }
 
@@ -95,7 +99,7 @@ public class GameController {
     public ResponseEntity<Game> move(@PathVariable Long id,
                                      @AuthenticationPrincipal Long userId,
                                      @Valid @RequestBody Move move)
-            throws GameNotFoundException, GameStateException, InvalidMoveException, UserNotFoundException {
+            throws GameNotFoundException, GameStateException, InvalidMoveException, NotAPlayerException {
         return ResponseEntity.ok(games.playMove(id, userId, move));
     }
 
@@ -115,7 +119,7 @@ public class GameController {
     public ResponseEntity<Message> sendMessage(@PathVariable Long id,
                                                @AuthenticationPrincipal Long userId,
                                                @Valid @RequestBody NewMessage body)
-            throws GameNotFoundException, GameStateException, UserNotFoundException {
-        return ResponseEntity.ok(messages.sendGame(id, userId, body.content()));
+            throws GameNotFoundException, GameStateException, NotAPlayerException, UserNotFoundException {
+        return MessageController.created(messages.sendGame(id, userId, body.content()));
     }
 }

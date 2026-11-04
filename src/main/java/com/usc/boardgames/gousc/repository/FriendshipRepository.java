@@ -17,10 +17,7 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
     Optional<Friendship> findByRequesterAndAddressee(User requester, User addressee);
 
     @EntityGraph(attributePaths = {"requester", "addressee"})
-    List<Friendship> findByRequesterAndStatus(User requester, FriendshipStatus status);
-
-    @EntityGraph(attributePaths = {"requester", "addressee"})
-    List<Friendship> findByAddresseeAndStatus(User addressee, FriendshipStatus status);
+    List<Friendship> findByRequesterOrAddressee(User requester, User addressee);
 
     @EntityGraph(attributePaths = {"requester", "addressee"})
     List<Friendship> findByRequesterAndStatusOrAddresseeAndStatus(

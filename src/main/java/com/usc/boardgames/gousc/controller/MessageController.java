@@ -2,6 +2,7 @@ package com.usc.boardgames.gousc.controller;
 
 import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonView;
+import com.usc.boardgames.gousc.exception.MessageNotFoundException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Message;
 import com.usc.boardgames.gousc.model.dto.NewMessage;
@@ -13,7 +14,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
 
 import java.util.List;
 
@@ -27,10 +31,19 @@ public class MessageController {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Message> send(@AuthenticationPrincipal Long userId,
-                                        @RequestParam("to") Long to,
                                         @Valid @RequestBody NewMessage body)
             throws UserNotFoundException {
-        return ResponseEntity.ok(messages.sendPrivate(userId, to, body.content()));
+        if (body.recipientId() == null) {
+            throw new IllegalArgumentException("recipientId: es obligatorio en un mensaje privado");
+        }
+        return created(messages.sendPrivate(userId, body.recipientId(), body.content()));
+    }
+
+    @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @JsonView(Views.Public.class)
+    public ResponseEntity<Message> get(@PathVariable Long id, @AuthenticationPrincipal Long userId)
+            throws MessageNotFoundException {
+        return ResponseEntity.ok(messages.get(id, userId));
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -42,6 +55,13 @@ public class MessageController {
             @RequestParam(value = "limit", required = false, defaultValue = "50") int limit
     ) throws UserNotFoundException {
         return withNextCursor(messages.listPrivate(userId, with, before, limit), limit);
+    }
+
+    /** 201 con Location /messages/{id}, tanto para privados como para el chat de partida. */
+    static ResponseEntity<Message> created(Message message) {
+        URI location = MvcUriComponentsBuilder.fromController(MessageController.class)
+                .path("/{id}").buildAndExpand(message.id()).toUri();
+        return ResponseEntity.created(location).body(message);
     }
 
     /**
