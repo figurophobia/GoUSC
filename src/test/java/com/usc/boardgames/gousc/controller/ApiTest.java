@@ -5,27 +5,36 @@ import com.usc.boardgames.gousc.model.dto.Move;
 import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.entity.BoardSize;
 import com.usc.boardgames.gousc.model.entity.GameMode;
+import com.usc.boardgames.gousc.repository.UserRepository;
+import com.usc.boardgames.gousc.service.AuthenticationService;
 import com.usc.boardgames.gousc.service.GameService;
 import com.usc.boardgames.gousc.service.UserService;
+import jakarta.servlet.http.Cookie;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
-import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,9 +60,26 @@ class ApiTest {
     @Autowired
     private GameService games;
 
+    @Autowired
+    private AuthenticationService authentication;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    private static final String REFRESH_COOKIE = "__Secure-RefreshToken";
+
     private User newUser() throws Exception {
         String name = "api_" + UUID.randomUUID().toString().substring(0, 8);
         return users.create(new User(null, name, "secret", null, null, null, null, null));
+    }
+
+    /** Autentica la petición con un JWT real del usuario, como haría el frontend. */
+    private RequestPostProcessor as(User user) {
+        String token = authentication.generateToken(userRepository.findById(user.id()).orElseThrow());
+        return request -> {
+            request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+            return request;
+        };
     }
 
     private String body(String raw) {
@@ -65,7 +91,7 @@ class ApiTest {
     @Test
     void registerReturns201WithLocationAndNoPassword() throws Exception {
         String name = "api_" + UUID.randomUUID().toString().substring(0, 8);
-        mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'" + name + "','password':'secret'}")))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("Location"))
@@ -77,7 +103,7 @@ class ApiTest {
     @Test
     void duplicatedUsernameReturns409() throws Exception {
         User existing = newUser();
-        mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'" + existing.username() + "','password':'otra'}")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Usuario ya existente"));
@@ -85,29 +111,68 @@ class ApiTest {
 
     @Test
     void tooShortUsernameReturns400() throws Exception {
-        mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'ab','password':'secret'}")))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    void loginWithRightCredentialsReturnsUserWithoutPassword() throws Exception {
+    void loginReturns204WithBearerTokenAndRefreshCookie() throws Exception {
         User u = newUser();
-        mvc.perform(post("/users/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'" + u.username() + "','password':'secret'}")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(u.id()))
-                .andExpect(jsonPath("$.password").doesNotExist());
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.AUTHORIZATION, startsWith("Bearer ")))
+                .andExpect(cookie().httpOnly(REFRESH_COOKIE, true))
+                .andExpect(cookie().secure(REFRESH_COOKIE, true));
+    }
+
+    @Test
+    void passwordsAreStoredHashedWithBcrypt() throws Exception {
+        User u = newUser();
+        assertTrue(userRepository.findById(u.id()).orElseThrow().getPassword().startsWith("{bcrypt}"));
+    }
+
+    @Test
+    void refreshTokenIsRotatedAndCannotBeReused() throws Exception {
+        User u = newUser();
+        Cookie first = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'username':'" + u.username() + "','password':'secret'}")))
+                .andReturn().getResponse().getCookie(REFRESH_COOKIE);
+
+        mvc.perform(post("/auth/refresh").cookie(first))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.AUTHORIZATION, startsWith("Bearer ")))
+                .andExpect(cookie().value(REFRESH_COOKIE, not(first.getValue())));
+        mvc.perform(post("/auth/refresh").cookie(first))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Refresh token inválido"));
+    }
+
+    @Test
+    void requestWithoutTokenReturns401() throws Exception {
+        mvc.perform(get("/users")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, "Bearer no.es.un.jwt"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void editingSomeoneElsesProfileReturns403() throws Exception {
+        User owner = newUser(), other = newUser();
+        mvc.perform(put("/users/{id}", owner.id()).with(as(other))
+                        .contentType(MediaType.APPLICATION_JSON).content(body("{'email':'x@usc.gal'}")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Acceso denegado"));
     }
 
     @Test
     void loginWithWrongPasswordOrUnknownUserReturnsTheSame401() throws Exception {
         User u = newUser();
-        mvc.perform(post("/users/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'" + u.username() + "','password':'mala'}")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title").value("Credenciales inválidas"));
-        mvc.perform(post("/users/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'username':'no_existe_nunca','password':'x'}")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title").value("Credenciales inválidas"));
@@ -115,7 +180,7 @@ class ApiTest {
 
     @Test
     void rankingEndpointIsSortedByEloAndHidesPasswords() throws Exception {
-        String raw = mvc.perform(get("/users").param("sort", "-elo").param("size", "100"))
+        String raw = mvc.perform(get("/users").param("sort", "-elo").param("size", "100").with(as(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].password").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
@@ -132,7 +197,7 @@ class ApiTest {
     @Test
     void createGameReturns201AndWaitingGame() throws Exception {
         User u = newUser();
-        mvc.perform(post("/games").header("X-User-Id", u.id()).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/games").with(as(u)).contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'boardSize':'NINE','mode':'RANKED'}")))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("Location"))
@@ -142,26 +207,19 @@ class ApiTest {
     }
 
     @Test
-    void missingUserHeaderReturns400() throws Exception {
-        mvc.perform(post("/games").contentType(MediaType.APPLICATION_JSON)
-                        .content(body("{'boardSize':'NINE','mode':'CASUAL'}")))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
     void joiningAFullGameReturns409() throws Exception {
         User black = newUser(), white = newUser(), third = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
 
-        mvc.perform(post("/games/{id}/join", g.id()).header("X-User-Id", third.id()))
+        mvc.perform(post("/games/{id}/join", g.id()).with(as(third)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Partida completa"));
     }
 
     @Test
     void unknownGameReturns404() throws Exception {
-        mvc.perform(get("/games/{id}", 999_999_999L))
+        mvc.perform(get("/games/{id}", 999_999_999L).with(as(newUser())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Partida no encontrada"));
     }
@@ -169,10 +227,10 @@ class ApiTest {
     @Test
     void playingOutOfTurnReturns400() throws Exception {
         User black = newUser(), white = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
 
-        mvc.perform(post("/games/{id}/moves", g.id()).header("X-User-Id", white.id())
+        mvc.perform(post("/games/{id}/moves", g.id()).with(as(white))
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'x':3,'y':3,'pass':false}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail", containsString("NOT_YOUR_TURN")));
@@ -181,11 +239,11 @@ class ApiTest {
     @Test
     void playingOnAnOccupiedPointReturns400() throws Exception {
         User black = newUser(), white = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
-        games.playMove(g.id(), black, new Move(3, 3, false));
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
+        games.playMove(g.id(), black.id(), new Move(3, 3, false));
 
-        mvc.perform(post("/games/{id}/moves", g.id()).header("X-User-Id", white.id())
+        mvc.perform(post("/games/{id}/moves", g.id()).with(as(white))
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'x':3,'y':3,'pass':false}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail", containsString("OCCUPIED_CELL")));
@@ -194,10 +252,10 @@ class ApiTest {
     @Test
     void moveWithoutCoordinatesOrPassReturns400() throws Exception {
         User black = newUser(), white = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
 
-        mvc.perform(post("/games/{id}/moves", g.id()).header("X-User-Id", black.id())
+        mvc.perform(post("/games/{id}/moves", g.id()).with(as(black))
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'pass':false}")))
                 .andExpect(status().isBadRequest());
     }
@@ -205,10 +263,10 @@ class ApiTest {
     @Test
     void validMoveUpdatesBoardAndTurn() throws Exception {
         User black = newUser(), white = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
 
-        mvc.perform(post("/games/{id}/moves", g.id()).header("X-User-Id", black.id())
+        mvc.perform(post("/games/{id}/moves", g.id()).with(as(black))
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'x':3,'y':3,'pass':false}")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentTurn").value("WHITE"))
@@ -219,24 +277,24 @@ class ApiTest {
     @Test
     void gamesAreFilteredByExampleAndPaginated() throws Exception {
         User black = newUser(), white = newUser();
-        Game active = games.create(black, BoardSize.NINE, GameMode.RANKED);
-        games.join(active.id(), white);
+        Game active = games.create(black.id(), BoardSize.NINE, GameMode.RANKED);
+        games.join(active.id(), white.id());
 
-        mvc.perform(get("/games").param("status", "ACTIVE").param("mode", "RANKED").param("size", "1000"))
+        mvc.perform(get("/games").param("status", "ACTIVE").param("mode", "RANKED").param("size", "1000").with(as(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[*].status", everyItem(is("ACTIVE"))))
                 .andExpect(jsonPath("$.content[*].mode", everyItem(is("RANKED"))))
                 .andExpect(jsonPath("$.content[*].id", hasItem(active.id().intValue())))
                 .andExpect(jsonPath("$.page.size").value(1000));
-        mvc.perform(get("/games").param("size", "1"))
+        mvc.perform(get("/games").param("size", "1").with(as(newUser())))
                 .andExpect(jsonPath("$.content.length()").value(1));
     }
 
     @Test
     void playerGamesAreListedUnderTheUser() throws Exception {
         User black = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        mvc.perform(get("/users/{id}/games", black.id()))
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        mvc.perform(get("/users/{id}/games", black.id()).with(as(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(g.id()));
     }
@@ -246,14 +304,14 @@ class ApiTest {
     @Test
     void gameChatIsPaginatedWithACursor() throws Exception {
         User black = newUser(), white = newUser();
-        Game g = games.create(black, BoardSize.NINE, GameMode.CASUAL);
-        games.join(g.id(), white);
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
         for (int i = 1; i <= 3; i++) {
-            mvc.perform(post("/games/{id}/messages", g.id()).header("X-User-Id", black.id())
+            mvc.perform(post("/games/{id}/messages", g.id()).with(as(black))
                     .contentType(MediaType.APPLICATION_JSON).content(body("{'content':'m" + i + "'}")));
         }
 
-        String link = mvc.perform(get("/games/{id}/messages", g.id()).param("limit", "2"))
+        String link = mvc.perform(get("/games/{id}/messages", g.id()).param("limit", "2").with(as(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].content").value("m2"))
                 .andExpect(jsonPath("$[1].content").value("m3"))
@@ -261,7 +319,7 @@ class ApiTest {
                 .andReturn().getResponse().getHeader("Link");
         String next = link.substring(link.indexOf('<') + 1, link.indexOf('>'));
 
-        mvc.perform(get(next))
+        mvc.perform(get(next).with(as(newUser())))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].content").value("m1"))
                 .andExpect(header().doesNotExist("Link"));
@@ -270,7 +328,7 @@ class ApiTest {
     @Test
     void messageToYourselfReturns400() throws Exception {
         User u = newUser();
-        mvc.perform(post("/messages").param("to", String.valueOf(u.id())).header("X-User-Id", u.id())
+        mvc.perform(post("/messages").param("to", String.valueOf(u.id())).with(as(u))
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'content':'hola'}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("No puedes enviarte un mensaje a ti mismo"));

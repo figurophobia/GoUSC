@@ -1,23 +1,27 @@
 package com.usc.boardgames.gousc.service;
 
 import com.usc.boardgames.gousc.exception.DuplicateUserException;
-import com.usc.boardgames.gousc.exception.InvalidCredentialsException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
-import com.usc.boardgames.gousc.model.dto.Credentials;
 import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
-public class UserService {
+public class UserService implements UserDetailsService, UserDetailsPasswordService {
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @Transactional
     public User create(User user) throws DuplicateUserException {
@@ -25,7 +29,7 @@ public class UserService {
         if (existing.isPresent()) {
             throw new DuplicateUserException(existing.get());
         }
-        return User.from(userRepository.save(com.usc.boardgames.gousc.model.entity.User.from(user)));
+        return User.from(userRepository.save(com.usc.boardgames.gousc.model.entity.User.from(user, passwordEncoder)));
     }
 
     public User get(Long id) throws UserNotFoundException {
@@ -34,18 +38,18 @@ public class UserService {
         return User.from(user);
     }
 
-    /**
-     * Autenticación sin seguridad de Spring (proyecto de clase): valida
-     * usuario + contraseña en texto plano. Usuario inexistente y contraseña
-     * incorrecta dan el mismo error para no revelar qué usuarios existen.
-     */
-    public User login(Credentials credentials) throws InvalidCredentialsException {
-        var user = userRepository.findByUsername(credentials.username())
-                .orElseThrow(InvalidCredentialsException::new);
-        if (credentials.password() == null || !credentials.password().equals(user.getPassword())) {
-            throw new InvalidCredentialsException();
-        }
-        return User.from(user);
+    /** Spring Security busca aquí al usuario al hacer login (AuthenticationManager). */
+    @Override
+    public com.usc.boardgames.gousc.model.entity.User loadUserByUsername(String username) throws UsernameNotFoundException {
+        return userRepository.findByUsername(username).orElseThrow(() -> new UsernameNotFoundException(username));
+    }
+
+    /** Guarda el nuevo hash cuando Spring re-cifra una contraseña antigua tras un login correcto. */
+    @Override
+    @Transactional
+    public UserDetails updatePassword(UserDetails user, String newPassword) {
+        var entity = (com.usc.boardgames.gousc.model.entity.User) user;
+        return userRepository.save(entity.setPassword(newPassword));
     }
 
     public Page<User> get(PageRequest page) {
@@ -73,7 +77,7 @@ public class UserService {
             user.setEmail(changes.email());
         }
         if (changes.password() != null && !changes.password().isBlank()) {
-            user.setPassword(changes.password());
+            user.setPassword(passwordEncoder.encode(changes.password()));
         }
         return User.from(userRepository.save(user));
     }

@@ -158,21 +158,74 @@ function toast(type, message, title) {
 
 /* ================================================================ API ===== */
 
-async function apiFetch(path, options = {}) {
-    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-    if (state.user && state.user.id) headers['X-User-Id'] = state.user.id;
-    const res = await fetch(API_BASE + path, { ...options, headers });
-    if (res.status === 204) return null;
+/**
+ * Access token (JWT de vida corta) solo en memoria. El refresh token viaja en una
+ * cookie HttpOnly que el JavaScript no puede leer: el navegador la manda sola a /auth.
+ */
+let accessToken = null;
+let refreshing = null;
+
+function bearerOf(res) {
+    const header = res.headers.get('Authorization') || '';
+    return header.startsWith('Bearer ') ? header.slice(7) : null;
+}
+
+/** Id del usuario: claim "sub" del JWT (el payload es base64url legible; no lleva nada secreto). */
+function tokenUserId(token) {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return Number(JSON.parse(atob(payload)).sub);
+}
+
+/** Pide un par de tokens nuevo con la cookie. Si varias peticiones dan 401 a la vez, comparten el mismo refresh. */
+function refreshToken() {
+    if (!refreshing) {
+        refreshing = fetch(API_BASE + '/auth/refresh', { method: 'POST' })
+            .then(res => { accessToken = res.ok ? bearerOf(res) : null; return accessToken !== null; })
+            .catch(() => false)
+            .finally(() => { refreshing = null; });
+    }
+    return refreshing;
+}
+
+async function toError(res) {
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-    if (!res.ok) {
-        const err = new Error((data && (data.detail || data.title)) || 'Error de conexión con el servidor');
-        err.title = data && data.title;
-        err.status = res.status;
-        throw err;
+    const err = new Error((data && (data.detail || data.title)) || 'Error de conexión con el servidor');
+    err.title = data && data.title;
+    err.status = res.status;
+    return err;
+}
+
+async function apiFetch(path, options = {}, retried = false) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    const isAuth = path.startsWith('/auth/');
+    if (accessToken && (!isAuth || path === '/auth/logout')) headers['Authorization'] = 'Bearer ' + accessToken;
+    const res = await fetch(API_BASE + path, { ...options, headers });
+    if (res.status === 401 && !isAuth && !retried) {
+        // Access token caducado: se renueva con el refresh token y se repite la petición una vez
+        if (await refreshToken()) return apiFetch(path, options, true);
+        if (state.user) {
+            toast('warning', 'Tu sesión ha caducado. Vuelve a entrar.', 'Sesión caducada');
+            setAuth(null);
+        }
     }
-    return data;
+    if (!res.ok) throw await toError(res);
+    if (res.status === 204) return null;
+    const text = await res.text();
+    try { return text ? JSON.parse(text) : null; } catch (e) { return null; }
+}
+
+/** Login: 204 con el JWT en la cabecera Authorization; después se cargan los datos del usuario. */
+async function login(username, password) {
+    const res = await fetch(API_BASE + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+    if (!res.ok) throw await toError(res);
+    accessToken = bearerOf(res);
+    return apiFetch(`/users/${tokenUserId(accessToken)}`);
 }
 
 /* ============================================================== sonido ==== */
@@ -686,6 +739,7 @@ function setAuth(user) {
         refreshMe();
     } else {
         store.del('gousc_user');
+        accessToken = null;
         state.gameId = null;
         state.game = null;
         $('mainSection').hidden = true;
@@ -729,7 +783,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     const password = $('loginPassword').value;
     if (!username || !password) { $('loginError').textContent = 'Rellena usuario y contraseña.'; return; }
     try {
-        const user = await apiFetch('/users/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+        const user = await login(username, password);
         setAuth(user);
         toast('success', `Bienvenido, ${user.username}. ¡Buenas partidas!`, 'Sesión iniciada');
     } catch (err) {
@@ -746,8 +800,8 @@ $('registerForm').addEventListener('submit', async (e) => {
     if (username.length < 3) { $('regError').textContent = 'El usuario necesita al menos 3 caracteres.'; return; }
     if (password.length < 3) { $('regError').textContent = 'La contraseña necesita al menos 3 caracteres.'; return; }
     try {
-        await apiFetch('/users', { method: 'POST', body: JSON.stringify({ username, password, email: email || null }) });
-        const user = await apiFetch('/users/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+        await apiFetch('/auth/register', { method: 'POST', body: JSON.stringify({ username, password, email: email || null }) });
+        const user = await login(username, password);
         setAuth(user);
         toast('success', 'Tu cuenta está lista. Empieza con una partida rápida.', `¡Hola, ${user.username}!`);
     } catch (err) {
@@ -755,7 +809,9 @@ $('registerForm').addEventListener('submit', async (e) => {
     }
 });
 
-$('logoutBtn').addEventListener('click', () => {
+$('logoutBtn').addEventListener('click', async () => {
+    // Revoca los refresh tokens en el servidor; aunque falle, la sesión local se cierra igual
+    try { await apiFetch('/auth/logout', { method: 'POST' }); } catch (e) { /* sin conexión */ }
     setAuth(null);
     toast('info', 'Has cerrado la sesión.', 'Hasta pronto');
 });
@@ -2585,9 +2641,12 @@ applyTheme();
 applySound();
 renderProverb();
 
-(() => {
+(async () => {
     const saved = store.get('gousc_user');
     let user = null;
     try { user = saved ? JSON.parse(saved) : null; } catch (e) { user = null; }
-    setAuth(user && user.id ? user : null);
+    // Al recargar la página el JWT (en memoria) se pierde: se recupera con la cookie del refresh token
+    if (!(await refreshToken())) { setAuth(null); return; }
+    const id = tokenUserId(accessToken);
+    setAuth(user && user.id === id ? user : { id });
 })();

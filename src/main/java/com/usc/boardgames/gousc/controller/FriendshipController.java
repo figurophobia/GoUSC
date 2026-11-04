@@ -11,10 +11,10 @@ import com.usc.boardgames.gousc.model.dto.FriendshipRequest;
 import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.dto.Views;
 import com.usc.boardgames.gousc.service.FriendshipService;
-import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -27,14 +27,13 @@ import java.util.List;
 public class FriendshipController {
 
     private final FriendshipService friendships;
-    private final UserService users;
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<Friendship> request(@RequestHeader("X-User-Id") Long userId,
+    public ResponseEntity<Friendship> request(@AuthenticationPrincipal Long userId,
                                                @Valid @RequestBody FriendshipRequest body)
             throws UserNotFoundException, DuplicateFriendshipException {
-        Friendship created = friendships.request(users.get(userId), body.addresseeId());
+        Friendship created = friendships.request(userId, body.addresseeId());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -43,30 +42,30 @@ public class FriendshipController {
     @PostMapping(path = "{id}/accept", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Friendship> accept(@PathVariable Long id,
-                                             @RequestHeader("X-User-Id") Long userId)
+                                             @AuthenticationPrincipal Long userId)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
-        return ResponseEntity.ok(friendships.accept(id, users.get(userId)));
+        return ResponseEntity.ok(friendships.accept(id, userId));
     }
 
     @PostMapping(path = "{id}/reject", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Friendship> reject(@PathVariable Long id,
-                                             @RequestHeader("X-User-Id") Long userId)
+                                             @AuthenticationPrincipal Long userId)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
-        return ResponseEntity.ok(friendships.reject(id, users.get(userId)));
+        return ResponseEntity.ok(friendships.reject(id, userId));
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<List<User>> friends(@RequestHeader("X-User-Id") Long userId)
+    public ResponseEntity<List<User>> friends(@AuthenticationPrincipal Long userId)
             throws UserNotFoundException {
-        return ResponseEntity.ok(friendships.listFriends(users.get(userId)));
+        return ResponseEntity.ok(friendships.listFriends(userId));
     }
 
     @GetMapping(path = "pending", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<List<Friendship>> pending(@RequestHeader("X-User-Id") Long userId)
+    public ResponseEntity<List<Friendship>> pending(@AuthenticationPrincipal Long userId)
             throws UserNotFoundException {
-        return ResponseEntity.ok(friendships.listPending(users.get(userId)));
+        return ResponseEntity.ok(friendships.listPending(userId));
     }
 }

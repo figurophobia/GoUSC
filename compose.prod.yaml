@@ -40,6 +40,8 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-gousc}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-gousc}
       JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      # Se accede por HTTP en la red local: la cookie del refresh token no puede llevar Secure
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
     ports:
       - "${GOUSC_PORT:-8080}:8080"
 

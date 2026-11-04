@@ -5,7 +5,6 @@ import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
 import com.usc.boardgames.gousc.exception.InvalidMoveException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
-import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.entity.BoardSize;
 import com.usc.boardgames.gousc.model.entity.Game;
 import com.usc.boardgames.gousc.model.entity.GameMode;
@@ -38,15 +37,15 @@ public class GameService {
     private final ObjectMapper objectMapper;
 
     @Transactional
-    public com.usc.boardgames.gousc.model.dto.Game create(User creator, BoardSize size, GameMode mode)
+    public com.usc.boardgames.gousc.model.dto.Game create(Long creatorId, BoardSize size, GameMode mode)
             throws UserNotFoundException {
-        var creatorEntity = userService.entity(creator.id());
+        var creatorEntity = userService.entity(creatorId);
         var game = new Game(size, mode, creatorEntity);
         return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
     }
 
     @Transactional
-    public com.usc.boardgames.gousc.model.dto.Game join(Long gameId, User joiner)
+    public com.usc.boardgames.gousc.model.dto.Game join(Long gameId, Long joinerId)
             throws GameNotFoundException, GameFullException, GameStateException, UserNotFoundException {
         var game = find(gameId);
         if (game.getWhitePlayer() != null) {
@@ -55,16 +54,16 @@ public class GameService {
         if (game.getStatus() != GameStatus.WAITING) {
             throw new GameStateException(gameId, "La partida ya no admite jugadores");
         }
-        if (game.getBlackPlayer().getId().equals(joiner.id())) {
+        if (game.getBlackPlayer().getId().equals(joinerId)) {
             throw new GameStateException(gameId, "Ya eres el jugador de las negras");
         }
-        game.setWhitePlayer(userService.entity(joiner.id()));
+        game.setWhitePlayer(userService.entity(joinerId));
         game.setStatus(GameStatus.ACTIVE);
         return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
     }
 
     @Transactional
-    public com.usc.boardgames.gousc.model.dto.Game leave(Long gameId, User user)
+    public com.usc.boardgames.gousc.model.dto.Game leave(Long gameId, Long userId)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
         var game = find(gameId);
         if (game.getStatus() == GameStatus.FINISHED || game.getStatus() == GameStatus.ABANDONED) {
@@ -72,9 +71,9 @@ public class GameService {
         }
 
         StoneColor color;
-        if (game.getBlackPlayer().getId().equals(user.id())) {
+        if (game.getBlackPlayer().getId().equals(userId)) {
             color = StoneColor.BLACK;
-        } else if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(user.id())) {
+        } else if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(userId)) {
             color = StoneColor.WHITE;
         } else {
             throw new GameStateException(gameId, "No participas en esta partida");
@@ -101,8 +100,8 @@ public class GameService {
                 .map(com.usc.boardgames.gousc.model.dto.Game::from);
     }
 
-    public List<com.usc.boardgames.gousc.model.dto.Game> listByUser(User user) throws UserNotFoundException {
-        var entity = userService.entity(user.id());
+    public List<com.usc.boardgames.gousc.model.dto.Game> listByUser(Long userId) throws UserNotFoundException {
+        var entity = userService.entity(userId);
         return gameRepository.findByBlackPlayerOrWhitePlayerOrderByCreatedAtDesc(entity, entity).stream()
                 .map(com.usc.boardgames.gousc.model.dto.Game::from)
                 .toList();
@@ -117,14 +116,14 @@ public class GameService {
      * partida, aplica las reglas del Go y persiste el nuevo estado.
      */
     @Transactional
-    public com.usc.boardgames.gousc.model.dto.Game playMove(Long gameId, User user,
+    public com.usc.boardgames.gousc.model.dto.Game playMove(Long gameId, Long userId,
                                                              com.usc.boardgames.gousc.model.dto.Move move)
             throws GameNotFoundException, GameStateException, InvalidMoveException {
         var game = find(gameId);
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
         }
-        StoneColor color = colorOf(game, user);
+        StoneColor color = colorOf(game, userId);
         if (color != game.getCurrentTurn()) {
             throw new InvalidMoveException(InvalidMoveException.Reason.NOT_YOUR_TURN);
         }
@@ -207,11 +206,11 @@ public class GameService {
                 .orElseThrow(() -> new GameNotFoundException(gameId));
     }
 
-    private StoneColor colorOf(Game game, User user) throws GameStateException {
-        if (game.getBlackPlayer().getId().equals(user.id())) {
+    private StoneColor colorOf(Game game, Long userId) throws GameStateException {
+        if (game.getBlackPlayer().getId().equals(userId)) {
             return StoneColor.BLACK;
         }
-        if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(user.id())) {
+        if (game.getWhitePlayer() != null && game.getWhitePlayer().getId().equals(userId)) {
             return StoneColor.WHITE;
         }
         throw new GameStateException(game.getId(), "No participas en esta partida");

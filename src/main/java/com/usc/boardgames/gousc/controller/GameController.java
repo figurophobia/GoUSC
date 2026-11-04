@@ -17,13 +17,13 @@ import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.service.GameService;
 import com.usc.boardgames.gousc.service.MessageService;
-import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -36,15 +36,14 @@ import java.util.List;
 public class GameController {
 
     private final GameService games;
-    private final UserService users;
     private final MessageService messages;
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<Game> create(@RequestHeader("X-User-Id") Long userId,
+    public ResponseEntity<Game> create(@AuthenticationPrincipal Long userId,
                                        @Valid @RequestBody NewGame request)
             throws UserNotFoundException {
-        Game created = games.create(users.get(userId), request.boardSize(), request.mode());
+        Game created = games.create(userId, request.boardSize(), request.mode());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -78,26 +77,26 @@ public class GameController {
     @PostMapping(path = "{id}/join", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> join(@PathVariable Long id,
-                                     @RequestHeader("X-User-Id") Long userId)
+                                     @AuthenticationPrincipal Long userId)
             throws GameNotFoundException, GameFullException, GameStateException, UserNotFoundException {
-        return ResponseEntity.ok(games.join(id, users.get(userId)));
+        return ResponseEntity.ok(games.join(id, userId));
     }
 
     @PostMapping(path = "{id}/leave", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> leave(@PathVariable Long id,
-                                      @RequestHeader("X-User-Id") Long userId)
+                                      @AuthenticationPrincipal Long userId)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
-        return ResponseEntity.ok(games.leave(id, users.get(userId)));
+        return ResponseEntity.ok(games.leave(id, userId));
     }
 
     @PostMapping(path = "{id}/moves", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> move(@PathVariable Long id,
-                                     @RequestHeader("X-User-Id") Long userId,
+                                     @AuthenticationPrincipal Long userId,
                                      @Valid @RequestBody Move move)
             throws GameNotFoundException, GameStateException, InvalidMoveException, UserNotFoundException {
-        return ResponseEntity.ok(games.playMove(id, users.get(userId), move));
+        return ResponseEntity.ok(games.playMove(id, userId, move));
     }
 
     @GetMapping(path = "{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -114,9 +113,9 @@ public class GameController {
     @PostMapping(path = "{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Message> sendMessage(@PathVariable Long id,
-                                               @RequestHeader("X-User-Id") Long userId,
+                                               @AuthenticationPrincipal Long userId,
                                                @Valid @RequestBody NewMessage body)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
-        return ResponseEntity.ok(messages.sendGame(id, users.get(userId), body.content()));
+        return ResponseEntity.ok(messages.sendGame(id, userId, body.content()));
     }
 }

@@ -23,9 +23,9 @@ public class FriendshipService {
     private final UserService userService;
 
     @Transactional
-    public Friendship request(User requester, Long addresseeId)
+    public Friendship request(Long requesterId, Long addresseeId)
             throws UserNotFoundException, DuplicateFriendshipException {
-        var requesterEntity = userService.entity(requester.id());
+        var requesterEntity = userService.entity(requesterId);
         var addresseeEntity = userService.entity(addresseeId);
 
         if (requesterEntity.getId().equals(addresseeEntity.getId())) {
@@ -46,10 +46,10 @@ public class FriendshipService {
     }
 
     @Transactional
-    public Friendship accept(Long friendshipId, User current)
+    public Friendship accept(Long friendshipId, Long currentId)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
         var friendship = find(friendshipId);
-        requireAddressee(friendship, current);
+        requireAddressee(friendship, currentId);
         if (friendship.getStatus() != FriendshipStatus.PENDING) {
             throw new FriendshipStateException(friendshipId, "La solicitud ya fue resuelta");
         }
@@ -58,10 +58,10 @@ public class FriendshipService {
     }
 
     @Transactional
-    public Friendship reject(Long friendshipId, User current)
+    public Friendship reject(Long friendshipId, Long currentId)
             throws FriendshipNotFoundException, FriendshipStateException, UserNotFoundException {
         var friendship = find(friendshipId);
-        requireAddressee(friendship, current);
+        requireAddressee(friendship, currentId);
         if (friendship.getStatus() != FriendshipStatus.PENDING) {
             throw new FriendshipStateException(friendshipId, "La solicitud ya fue resuelta");
         }
@@ -70,8 +70,8 @@ public class FriendshipService {
     }
 
     /** Lista de amigos aceptados (el otro lado de cada relación). */
-    public List<User> listFriends(User user) throws UserNotFoundException {
-        var entity = userService.entity(user.id());
+    public List<User> listFriends(Long userId) throws UserNotFoundException {
+        var entity = userService.entity(userId);
         return friendshipRepository
                 .findByRequesterAndStatusOrAddresseeAndStatus(entity, FriendshipStatus.ACCEPTED,
                         entity, FriendshipStatus.ACCEPTED)
@@ -82,8 +82,8 @@ public class FriendshipService {
     }
 
     /** Solicitudes de amistad recibidas pendientes de respuesta. */
-    public List<Friendship> listPending(User user) throws UserNotFoundException {
-        var entity = userService.entity(user.id());
+    public List<Friendship> listPending(Long userId) throws UserNotFoundException {
+        var entity = userService.entity(userId);
         return friendshipRepository.findByAddresseeAndStatus(entity, FriendshipStatus.PENDING).stream()
                 .map(Friendship::from)
                 .toList();
@@ -95,9 +95,9 @@ public class FriendshipService {
                 .orElseThrow(() -> new FriendshipNotFoundException(friendshipId));
     }
 
-    private void requireAddressee(com.usc.boardgames.gousc.model.entity.Friendship friendship, User current)
+    private void requireAddressee(com.usc.boardgames.gousc.model.entity.Friendship friendship, Long currentId)
             throws FriendshipStateException, UserNotFoundException {
-        if (!friendship.getAddressee().getId().equals(userService.entity(current.id()).getId())) {
+        if (!friendship.getAddressee().getId().equals(userService.entity(currentId).getId())) {
             throw new FriendshipStateException(friendship.getId(),
                     "Solo el destinatario puede responder a la solicitud");
         }

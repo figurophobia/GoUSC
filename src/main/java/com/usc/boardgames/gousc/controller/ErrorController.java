@@ -7,13 +7,15 @@ import com.usc.boardgames.gousc.exception.FriendshipStateException;
 import com.usc.boardgames.gousc.exception.GameFullException;
 import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
-import com.usc.boardgames.gousc.exception.InvalidCredentialsException;
+import com.usc.boardgames.gousc.exception.InvalidRefreshTokenException;
 import com.usc.boardgames.gousc.exception.InvalidMoveException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -50,13 +52,34 @@ public class ErrorController extends ResponseEntityExceptionHandler {
                 .build();
     }
 
-    @ExceptionHandler(InvalidCredentialsException.class)
+    @ExceptionHandler(BadCredentialsException.class)
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    public ErrorResponse handle(InvalidCredentialsException ex) {
+    public ErrorResponse handle(BadCredentialsException ex) {
         ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail(ex.getMessage());
-        error.setType(uri("invalid-credentials"));
+        // Mismo error para usuario inexistente y contraseña incorrecta: no revela qué usuarios existen
+        error.setDetail("Usuario o contraseña incorrectos");
+        error.setType(uri("bad-credentials"));
         error.setTitle("Credenciales inválidas");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErrorResponse handle(InvalidRefreshTokenException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+        error.setDetail("El refresh token no existe, ha caducado o ya se usó. Inicia sesión de nuevo");
+        error.setType(uri("invalid-refresh-token"));
+        error.setTitle("Refresh token inválido");
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponse handle(AccessDeniedException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        error.setDetail("No tienes permiso para realizar esta operación");
+        error.setType(uri("forbidden"));
+        error.setTitle("Acceso denegado");
         return ErrorResponse.builder(ex, error).build();
     }
 

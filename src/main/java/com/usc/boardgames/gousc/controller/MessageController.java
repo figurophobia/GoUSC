@@ -7,11 +7,11 @@ import com.usc.boardgames.gousc.model.dto.Message;
 import com.usc.boardgames.gousc.model.dto.NewMessage;
 import com.usc.boardgames.gousc.model.dto.Views;
 import com.usc.boardgames.gousc.service.MessageService;
-import com.usc.boardgames.gousc.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -23,21 +23,20 @@ import java.util.List;
 public class MessageController {
 
     private final MessageService messages;
-    private final UserService users;
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<Message> send(@RequestHeader("X-User-Id") Long userId,
+    public ResponseEntity<Message> send(@AuthenticationPrincipal Long userId,
                                         @RequestParam("to") Long to,
                                         @Valid @RequestBody NewMessage body)
             throws UserNotFoundException {
-        return ResponseEntity.ok(messages.sendPrivate(users.get(userId), to, body.content()));
+        return ResponseEntity.ok(messages.sendPrivate(userId, to, body.content()));
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<List<Message>> get(
-            @RequestHeader("X-User-Id") Long userId,
+            @AuthenticationPrincipal Long userId,
             @RequestParam("with") Long with,
             @RequestParam(value = "before", required = false) Long before,
             @RequestParam(value = "limit", required = false, defaultValue = "50") int limit

@@ -59,15 +59,15 @@ class LeaderboardTest {
      * ambos pasan sin jugar (0 < 6.5 de komi).
      */
     private Game play(User black, User white, GameMode mode, boolean blackWins) throws Exception {
-        Game game = games.create(black, BoardSize.NINE, mode);
-        games.join(game.id(), white);
+        Game game = games.create(black.id(), BoardSize.NINE, mode);
+        games.join(game.id(), white.id());
         if (blackWins) {
-            games.playMove(game.id(), black, new Move(4, 4, false));
-            games.playMove(game.id(), white, new Move(null, null, true));
-            return games.playMove(game.id(), black, new Move(null, null, true));
+            games.playMove(game.id(), black.id(), new Move(4, 4, false));
+            games.playMove(game.id(), white.id(), new Move(null, null, true));
+            return games.playMove(game.id(), black.id(), new Move(null, null, true));
         }
-        games.playMove(game.id(), black, new Move(null, null, true));
-        return games.playMove(game.id(), white, new Move(null, null, true));
+        games.playMove(game.id(), black.id(), new Move(null, null, true));
+        return games.playMove(game.id(), white.id(), new Move(null, null, true));
     }
 
     // ------------------------------------------------------------- tests
@@ -137,10 +137,10 @@ class LeaderboardTest {
     @Test
     void abandoningARankedGameGivesTheWinToTheOpponent() throws Exception {
         User black = newUser(), white = newUser();
-        Game game = games.create(black, BoardSize.NINE, GameMode.RANKED);
-        games.join(game.id(), white);
+        Game game = games.create(black.id(), BoardSize.NINE, GameMode.RANKED);
+        games.join(game.id(), white.id());
 
-        Game result = games.leave(game.id(), black);
+        Game result = games.leave(game.id(), black.id());
 
         assertEquals(GameStatus.ABANDONED, result.status());
         assertEquals(white.id(), result.winner().id());
@@ -153,9 +153,9 @@ class LeaderboardTest {
     @Test
     void cancellingAnEmptyRoomDoesNotCount() throws Exception {
         User black = newUser();
-        Game game = games.create(black, BoardSize.NINE, GameMode.RANKED);
+        Game game = games.create(black.id(), BoardSize.NINE, GameMode.RANKED);
 
-        Game result = games.leave(game.id(), black);
+        Game result = games.leave(game.id(), black.id());
 
         assertEquals(GameStatus.ABANDONED, result.status());
         assertNull(result.winner());

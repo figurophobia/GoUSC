@@ -36,3 +36,5 @@ build/
 
 ### Despliegue ###
 .env
+# Claves privadas de firma de JWT
+*.p12

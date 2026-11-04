@@ -4,7 +4,6 @@ import com.usc.boardgames.gousc.exception.GameNotFoundException;
 import com.usc.boardgames.gousc.exception.GameStateException;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Message;
-import com.usc.boardgames.gousc.model.dto.User;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.repository.GameRepository;
 import com.usc.boardgames.gousc.repository.MessageRepository;
@@ -26,9 +25,9 @@ public class MessageService {
 
     /** Mensaje privado entre dos usuarios (chat de amigos). */
     @Transactional
-    public Message sendPrivate(User sender, Long recipientId, String content)
+    public Message sendPrivate(Long senderId, Long recipientId, String content)
             throws UserNotFoundException {
-        var senderEntity = userService.entity(sender.id());
+        var senderEntity = userService.entity(senderId);
         var recipientEntity = userService.entity(recipientId);
         if (senderEntity.getId().equals(recipientEntity.getId())) {
             throw new IllegalArgumentException("No puedes enviarte un mensaje a ti mismo");
@@ -40,14 +39,14 @@ public class MessageService {
 
     /** Mensaje en el chat de una partida (solo jugadores). */
     @Transactional
-    public Message sendGame(Long gameId, User sender, String content)
+    public Message sendGame(Long gameId, Long senderId, String content)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
         var game = gameRepository.findById(gameId)
                 .orElseThrow(() -> new GameNotFoundException(gameId));
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
         }
-        var senderEntity = userService.entity(sender.id());
+        var senderEntity = userService.entity(senderId);
         boolean isPlayer = game.getBlackPlayer().getId().equals(senderEntity.getId())
                 || (game.getWhitePlayer() != null
                     && game.getWhitePlayer().getId().equals(senderEntity.getId()));
