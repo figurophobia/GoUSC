@@ -1,5 +1,6 @@
 package com.usc.boardgames.gousc.controller;
 
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.usc.boardgames.gousc.exception.GameFullException;
 import com.usc.boardgames.gousc.exception.GameNotFoundException;
@@ -37,7 +38,7 @@ public class GameController {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> create(@RequestHeader("X-User-Id") Long userId,
-                                       @jakarta.validation.Valid @RequestBody NewGame request)
+                                       @Valid @RequestBody NewGame request)
             throws UserNotFoundException {
         Game created = games.create(users.get(userId), request.boardSize(), request.mode());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
@@ -90,7 +91,7 @@ public class GameController {
     @JsonView(Views.Public.class)
     public ResponseEntity<Game> move(@PathVariable Long id,
                                      @RequestHeader("X-User-Id") Long userId,
-                                     @jakarta.validation.Valid @RequestBody Move move)
+                                     @Valid @RequestBody Move move)
             throws GameNotFoundException, GameStateException, InvalidMoveException, UserNotFoundException {
         return ResponseEntity.ok(games.playMove(id, users.get(userId), move));
     }
@@ -106,7 +107,7 @@ public class GameController {
     @JsonView(Views.Public.class)
     public ResponseEntity<Message> sendMessage(@PathVariable Long id,
                                                @RequestHeader("X-User-Id") Long userId,
-                                               @jakarta.validation.Valid @RequestBody NewMessage body)
+                                               @Valid @RequestBody NewMessage body)
             throws GameNotFoundException, GameStateException, UserNotFoundException {
         return ResponseEntity.ok(messages.sendGame(id, users.get(userId), body.content()));
     }

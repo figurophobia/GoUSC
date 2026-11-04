@@ -1,5 +1,6 @@
 package com.usc.boardgames.gousc.controller;
 
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.usc.boardgames.gousc.exception.UserNotFoundException;
 import com.usc.boardgames.gousc.model.dto.Message;
@@ -26,7 +27,7 @@ public class MessageController {
     @JsonView(Views.Public.class)
     public ResponseEntity<Message> send(@RequestHeader("X-User-Id") Long userId,
                                         @RequestParam("to") Long to,
-                                        @jakarta.validation.Valid @RequestBody NewMessage body)
+                                        @Valid @RequestBody NewMessage body)
             throws UserNotFoundException {
         return ResponseEntity.ok(messages.sendPrivate(users.get(userId), to, body.content()));
     }

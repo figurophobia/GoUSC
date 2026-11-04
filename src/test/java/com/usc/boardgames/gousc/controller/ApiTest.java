@@ -112,11 +112,11 @@ class ApiTest {
 
     @Test
     void rankingEndpointIsSortedByEloAndHidesPasswords() throws Exception {
-        String raw = mvc.perform(get("/users/ranking"))
+        String raw = mvc.perform(get("/users").param("sort", "-elo").param("size", "100"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].password").doesNotExist())
+                .andExpect(jsonPath("$.content[0].password").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
-        JsonNode list = json.readTree(raw);
+        JsonNode list = json.readTree(raw).get("content");
         assertTrue(list.size() > 0);
         for (int i = 1; i < list.size(); i++) {
             assertTrue(list.get(i - 1).get("elo").asInt() >= list.get(i).get("elo").asInt(),

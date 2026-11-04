@@ -78,10 +78,6 @@ public class UserService {
         return User.from(userRepository.save(user));
     }
 
-    /** Ranking de jugadores ordenado por ELO descendente. */
-    public List<User> ranking() {
-        return userRepository.findAllByOrderByEloDesc().stream().map(User::from).toList();
-    }
 
     /**
      * Registra el resultado de una partida rankeada: victoria/derrota y

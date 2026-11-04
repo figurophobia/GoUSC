@@ -1,5 +1,6 @@
 package com.usc.boardgames.gousc.controller;
 
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.usc.boardgames.gousc.exception.DuplicateUserException;
 import com.usc.boardgames.gousc.exception.InvalidCredentialsException;
@@ -29,7 +30,7 @@ public class UserController {
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<User> create(@jakarta.validation.Valid @RequestBody User user) throws DuplicateUserException {
+    public ResponseEntity<User> create(@Valid @RequestBody User user) throws DuplicateUserException {
         User created = users.create(user);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
@@ -38,7 +39,7 @@ public class UserController {
 
     @PostMapping(path = "login", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<User> login(@jakarta.validation.Valid @RequestBody Credentials credentials)
+    public ResponseEntity<User> login(@Valid @RequestBody Credentials credentials)
             throws InvalidCredentialsException {
         return ResponseEntity.ok(users.login(credentials));
     }
@@ -58,12 +59,6 @@ public class UserController {
                                         : Sort.Order.asc(key))
                                 .toList()))
         ));
-    }
-
-    @GetMapping(path = "ranking", produces = MediaType.APPLICATION_JSON_VALUE)
-    @JsonView(Views.Public.class)
-    public ResponseEntity<List<User>> ranking() {
-        return ResponseEntity.ok(users.ranking());
     }
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)

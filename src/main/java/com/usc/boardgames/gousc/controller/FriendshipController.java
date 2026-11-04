@@ -1,5 +1,6 @@
 package com.usc.boardgames.gousc.controller;
 
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.usc.boardgames.gousc.exception.DuplicateFriendshipException;
 import com.usc.boardgames.gousc.exception.FriendshipNotFoundException;
@@ -31,7 +32,7 @@ public class FriendshipController {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
     public ResponseEntity<Friendship> request(@RequestHeader("X-User-Id") Long userId,
-                                               @jakarta.validation.Valid @RequestBody FriendshipRequest body)
+                                               @Valid @RequestBody FriendshipRequest body)
             throws UserNotFoundException, DuplicateFriendshipException {
         Friendship created = friendships.request(users.get(userId), body.addresseeId());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()

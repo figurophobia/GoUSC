@@ -991,8 +991,8 @@ async function loadRanking(force) {
     if (inflight.ranking) return;
     inflight.ranking = true;
     try {
-        const ranking = await apiFetch('/users/ranking');
-        state.ranking = ranking || [];
+        const ranking = await apiFetch('/users?sort=-elo&size=100');
+        state.ranking = (ranking && ranking.content) || [];
         const json = JSON.stringify(state.ranking);
         if (force || json !== lastRankingJson) {
             lastRankingJson = json;

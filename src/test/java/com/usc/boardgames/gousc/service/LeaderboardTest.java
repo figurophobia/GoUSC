@@ -8,6 +8,8 @@ import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
@@ -190,7 +192,7 @@ class LeaderboardTest {
         assertEquals(1485, reload(c).elo());
         assertEquals(1484, reload(b).elo());
 
-        List<User> ranking = users.ranking();
+        List<User> ranking = users.get(PageRequest.of(0, 10_000, Sort.by(Sort.Order.desc("elo")))).getContent();
         for (int i = 1; i < ranking.size(); i++) {
             assertTrue(ranking.get(i - 1).elo() >= ranking.get(i).elo(),
                     "El ranking debe ir de mayor a menor ELO (posición " + i + ")");
