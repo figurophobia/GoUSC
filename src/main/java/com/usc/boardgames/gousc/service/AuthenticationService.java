@@ -12,19 +12,27 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.time.Instant;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class AuthenticationService {
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final AuthenticationManager authenticationManager;
     private final JwtEncoder jwtEncoder;
     private final UserRepository userRepository;
@@ -49,20 +57,17 @@ public class AuthenticationService {
         return new Tokens(generateToken(user), generateRefreshToken(user.getId()));
     }
 
-    /**
-     * Rotación del refresh token: el usado se borra siempre y se emite un par nuevo.
-     * Las excepciones checked no hacen rollback, así que el borrado se confirma aunque falle.
-     */
+    /** Bloquea la fila hasta confirmar el consumo y la emisión del reemplazo. */
     @Transactional
     public Tokens refresh(String refreshToken) throws InvalidRefreshTokenException {
-        RefreshToken stored = refreshTokenRepository.findById(refreshToken == null ? "" : refreshToken)
-                .orElseThrow(() -> new InvalidRefreshTokenException(refreshToken));
+        RefreshToken stored = refreshTokenRepository.findByTokenForUpdate(digest(refreshToken == null ? "" : refreshToken))
+                .orElseThrow(() -> new InvalidRefreshTokenException());
         refreshTokenRepository.delete(stored);
         if (stored.isExpired()) {
-            throw new InvalidRefreshTokenException(refreshToken);
+            throw new InvalidRefreshTokenException();
         }
         User user = userRepository.findById(stored.getUserId())
-                .orElseThrow(() -> new InvalidRefreshTokenException(refreshToken));
+                .orElseThrow(() -> new InvalidRefreshTokenException());
 
         return new Tokens(generateToken(user), generateRefreshToken(user.getId()));
     }
@@ -88,7 +93,19 @@ public class AuthenticationService {
     }
 
     private String generateRefreshToken(Long userId) {
-        RefreshToken refreshToken = new RefreshToken(UUID.randomUUID().toString(), userId, Instant.now().plus(refreshTTL));
-        return refreshTokenRepository.save(refreshToken).getToken();
+        byte[] random = new byte[32];
+        RANDOM.nextBytes(random);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        refreshTokenRepository.save(new RefreshToken(digest(token), userId, Instant.now().plus(refreshTTL)));
+        return token;
+    }
+
+    private static String digest(String token) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 no disponible", e);
+        }
     }
 }

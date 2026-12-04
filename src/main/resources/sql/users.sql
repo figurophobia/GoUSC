@@ -9,6 +9,9 @@ BEGIN
 END
 ';
 
+-- Los identificadores anteriores guardaban el UUID directamente.
+DELETE FROM refresh_tokens WHERE length(token) = 36;
+
 -- Semilla idempotente: se repite en cada arranque, así que no duplica usuarios.
 -- Las contraseñas van cifradas con BCrypt (deivi123, ana123, joel123, pepe123).
 INSERT INTO users (username, password, email, elo, wins, losses, created_at, admin) VALUES

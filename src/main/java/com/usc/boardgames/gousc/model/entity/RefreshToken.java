@@ -12,8 +12,7 @@ import lombok.experimental.Accessors;
 import java.time.Instant;
 
 /**
- * Token de refresco opaco (UUID) de larga duración. A diferencia del JWT,
- * se guarda en la base de datos para poder revocarlo (logout y rotación).
+ * Resumen SHA-256 de un refresh token. Permite buscarlo y revocarlo sin almacenar la credencial.
  */
 @Entity
 @Table(name = "refresh_tokens")

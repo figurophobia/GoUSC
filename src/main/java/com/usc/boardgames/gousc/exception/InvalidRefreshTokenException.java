@@ -1,13 +1,7 @@
 package com.usc.boardgames.gousc.exception;
 
-import lombok.Getter;
-
-@Getter
 public class InvalidRefreshTokenException extends Exception {
-    private final String token;
-
-    public InvalidRefreshTokenException(String token) {
+    public InvalidRefreshTokenException() {
         super("Invalid refresh token");
-        this.token = token;
     }
 }
