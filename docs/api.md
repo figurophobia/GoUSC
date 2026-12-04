@@ -48,7 +48,11 @@ Los listados de mensajes admiten `before` para pedir mensajes anteriores y
 
 Las rutas se definen en los [controladores](../src/main/java/com/usc/boardgames/gousc/controller).
 
-## Avisos en directo
+## Buscar rival y recibir cambios
+
+`POST /games/matchmaking` busca un rival con hasta 200 puntos de diferencia de Elo para una partida
+competitiva de 9×9. Devuelve una sala en espera o la partida activa. Puedes
+cancelar una sala en espera con el mismo endpoint de abandono.
 
 `GET /games/{id}/events` abre un flujo SSE autenticado. Cada aviso indica que
 el cliente debe volver a leer la partida y su chat por REST. Los avisos se

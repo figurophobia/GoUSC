@@ -949,6 +949,19 @@ $('brandHome').addEventListener('click', () => switchView('lobbyView'));
 const inflight = {};
 let lastGamesJson = '';
 
+$('matchmakingBtn').addEventListener('click', async () => {
+    const button = $('matchmakingBtn');
+    button.disabled = true;
+    try {
+        const game = await apiFetch('/games/matchmaking', { method: 'POST' });
+        await openGame(game.id);
+    } catch (error) {
+        toast('error', error.message, 'No se pudo buscar rival');
+    } finally {
+        button.disabled = false;
+    }
+});
+
 $('poolGrid').addEventListener('click', async (e) => {
     const pool = e.target.closest('.pool');
     if (!pool || !state.user) return;
@@ -1036,7 +1049,7 @@ function renderGames() {
         <div class="gameRow gameRowHead"><span>Jugadores</span><span>Tablero</span><span>Modo</span><span>Estado</span><span></span></div>
         ${list.map(g => {
             const mine = isMineGame(g);
-            const canJoin = g.status === 'WAITING' && !mine && g.blackPlayer && g.blackPlayer.id !== me;
+            const canJoin = g.status === 'WAITING' && !g.matchmaking && !mine && g.blackPlayer && g.blackPlayer.id !== me;
             let action;
             if (canJoin) action = `<button class="btn btnPrimary btnSm" data-action="join" data-id="${esc(g.id)}" type="button">${icon('play')}Unirse</button>`;
             else if (mine && (g.status === 'WAITING' || g.status === 'ACTIVE')) action = `<button class="btn btnGood btnSm" data-action="view" data-id="${esc(g.id)}" type="button">Continuar</button>`;
@@ -1891,10 +1904,14 @@ function renderOverlay(g, mine) {
         el.innerHTML = `<div class="overlayCard">
             <span class="waitingStones"><span class="stone stone--b"></span><span class="stone stone--w"></span><span class="stone stone--b"></span></span>
             <div class="overlayTitle">Esperando rival…</div>
-            <div class="overlayText">Tu sala <b>#${esc(g.id)}</b> aparece en el lobby. En cuanto alguien se una empezáis: tú juegas con negras.</div>
+            <div class="overlayText">${g.matchmaking
+                ? 'Buscando un rival con un Elo parecido. Cuando aparezca, jugarás con negras.'
+                : `Tu sala <b>#${esc(g.id)}</b> aparece en el lobby. En cuanto alguien se una empezáis: tú juegas con negras.`}</div>
             <button class="btn btnGhost btnSm" id="cancelWaitBtn" type="button">${icon('x')}Cancelar sala</button>
         </div>`;
         $('cancelWaitBtn').addEventListener('click', () => leaveGame(true));
+    } else if (g.matchmaking) {
+        el.innerHTML = '<div class="overlayCard"><div class="overlayTitle">Buscando rival</div></div>';
     } else {
         el.innerHTML = `<div class="overlayCard">
             <div class="overlayTitle">Sala abierta</div>

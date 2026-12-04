@@ -42,6 +42,9 @@ public class Game {
     @Enumerated(EnumType.STRING)
     private GameStatus status;
 
+    @Column(columnDefinition = "boolean default false")
+    private Boolean matchmaking;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "black_player_id", nullable = false)
     private User blackPlayer;

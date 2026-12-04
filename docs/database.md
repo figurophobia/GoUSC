@@ -20,4 +20,4 @@ el ko y el historial de jugadas para consultarlo después.
 Las relaciones y columnas se pueden consultar en las [entidades Java](../src/main/java/com/usc/boardgames/gousc/model/entity).
 
 Si vinculas Google a tu cuenta, `users.google_subject` guarda el identificador
-de Google.
+de Google. Las salas que nacen al buscar rival se marcan en `games.matchmaking`.

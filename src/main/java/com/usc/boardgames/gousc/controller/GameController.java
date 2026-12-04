@@ -54,6 +54,12 @@ public class GameController {
         return ResponseEntity.created(location).body(created);
     }
 
+    @PostMapping("matchmaking")
+    @JsonView(Views.Public.class)
+    public Game findOpponent(@AuthenticationPrincipal Long userId) throws UserNotFoundException {
+        return games.findOpponent(userId);
+    }
+
     @GetMapping(path = "{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter observe(@PathVariable Long id, jakarta.servlet.http.HttpServletResponse response)
             throws GameNotFoundException {

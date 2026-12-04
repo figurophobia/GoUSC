@@ -15,8 +15,10 @@ import com.usc.boardgames.gousc.repository.GameRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Example;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -34,6 +36,7 @@ public class GameService {
 
     private final GameRepository gameRepository;
     private final ApplicationEventPublisher events;
+    private final JdbcTemplate jdbc;
     private final UserService userService;
     private final GoRules goRules;
     private final EloService eloService;
@@ -48,6 +51,20 @@ public class GameService {
     }
 
     @Transactional
+    public com.usc.boardgames.gousc.model.dto.Game findOpponent(Long userId) throws UserNotFoundException {
+        // Una sola decisión de emparejamiento a la vez, también si hay varias instancias.
+        jdbc.execute("select pg_advisory_xact_lock(17426, 1)");
+        var user = userService.entity(userId);
+        var current = gameRepository.findCurrentMatch(userId, Limit.of(1));
+        if (!current.isEmpty()) return com.usc.boardgames.gousc.model.dto.Game.from(current.getFirst());
+
+        var candidates = gameRepository.findWaitingMatch(userId, user.getElo() - 200, user.getElo() + 200, Limit.of(1));
+        if (!candidates.isEmpty()) return activate(candidates.getFirst(), user);
+        return com.usc.boardgames.gousc.model.dto.Game.from(
+                gameRepository.save(new Game(BoardSize.NINE, GameMode.RANKED, user).setMatchmaking(true)));
+    }
+
+    @Transactional
     public com.usc.boardgames.gousc.model.dto.Game join(Long gameId, Long joinerId)
             throws GameNotFoundException, GameFullException, GameStateException, UserNotFoundException {
         var game = findForUpdate(gameId);
@@ -56,6 +73,9 @@ public class GameService {
         }
         if (game.getStatus() != GameStatus.WAITING) {
             throw new GameStateException(gameId, "La partida ya no admite jugadores");
+        }
+        if (Boolean.TRUE.equals(game.getMatchmaking())) {
+            throw new GameStateException(gameId, "Usa Buscar rival para jugar en esta sala");
         }
         if (game.getBlackPlayer().getId().equals(joinerId)) {
             throw new GameStateException(gameId, "Ya eres el jugador de las negras");

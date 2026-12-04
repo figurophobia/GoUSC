@@ -208,6 +208,28 @@ class ApiTest {
     }
 
     @Test
+    void matchmakingReusesTheWaitingGameAndPairsSimilarPlayers() throws Exception {
+        User first = newUser(), second = newUser(), distant = newUser();
+        userRepository.findById(distant.id()).orElseThrow().setElo(2200);
+
+        var pending = mvc.perform(post("/games/matchmaking").with(as(first)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andReturn().getResponse();
+        long gameId = json.readTree(pending.getContentAsString()).get("id").asLong();
+        mvc.perform(post("/games/matchmaking").with(as(first)))
+                .andExpect(jsonPath("$.id").value(gameId));
+        mvc.perform(post("/games/{id}/players", gameId).with(as(distant)))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/games/matchmaking").with(as(distant)))
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.id").value(not((int) gameId)));
+        mvc.perform(post("/games/matchmaking").with(as(second)))
+                .andExpect(jsonPath("$.id").value(gameId))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
     void requestWithoutTokenReturns401() throws Exception {
         mvc.perform(get("/users")).andExpect(status().isUnauthorized());
         mvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, "Bearer no.es.un.jwt"))
