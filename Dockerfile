@@ -5,7 +5,7 @@
 #   2. runtime -> solo el JRE (Alpine) y la aplicación: imagen pequeña y sin herramientas de compilación.
 #
 # Construir:  docker build -t gousc .
-# Desplegar:  docker compose -f compose.prod.yaml up -d --build   (ver docs/deploy.md)
+# Desplegar:  docker compose -f compose.prod.yaml up -d --build   (ver README.md)
 
 # ---------------------------------------------------------------- 1. build --
 FROM eclipse-temurin:26-jdk AS build

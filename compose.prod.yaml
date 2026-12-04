@@ -3,7 +3,7 @@
 #   docker compose -f compose.prod.yaml up -d --build
 #
 # Después se abre http://<IP-de-esta-máquina>:8080 desde cualquier navegador de la red.
-# Guía completa: docs/deploy.md
+# Guía completa: README.md
 #
 # (compose.yaml es otro fichero: solo la base de datos para desarrollar con ./mvnw spring-boot:run)
 
