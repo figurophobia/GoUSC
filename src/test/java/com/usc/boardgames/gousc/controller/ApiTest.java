@@ -152,6 +152,23 @@ class ApiTest {
     }
 
     @Test
+    void adminCanEditAnotherProfileAndCreateGames() throws Exception {
+        User admin = newUser(), other = newUser();
+        userRepository.findById(admin.id()).orElseThrow().setAdmin(true);
+
+        mvc.perform(patch("/users/{id}", other.id()).with(as(admin))
+                        .contentType(JSON_PATCH)
+                        .content(body("[{'op':'replace','path':'/email','value':'admin-edit@usc.gal'}]")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin-edit@usc.gal"));
+
+        mvc.perform(post("/games").with(as(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'boardSize':'NINE','mode':'CASUAL'}")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void requestWithoutTokenReturns401() throws Exception {
         mvc.perform(get("/users")).andExpect(status().isUnauthorized());
         mvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, "Bearer no.es.un.jwt"))

@@ -1,14 +1,10 @@
 package com.usc.boardgames.gousc.model.entity;
 
-import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
-import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -23,8 +19,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
 
 @Entity
 @Table(name = "users")
@@ -51,11 +46,8 @@ public class User implements UserDetails {
     @Column
     private String email;
 
-    /** Roles RBAC (USER, ADMIN). Spring Security los ve como ROLE_USER, ROLE_ADMIN. */
-    @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
-    @Column(name = "role", nullable = false)
-    private Set<String> roles = new HashSet<>();
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean admin;
 
     @Column(nullable = false)
     private Integer elo = 1500;
@@ -71,9 +63,7 @@ public class User implements UserDetails {
 
     /** Usuario nuevo con la contraseña cifrada y el rol básico. */
     public static User from(com.usc.boardgames.gousc.model.dto.User user, PasswordEncoder passwordEncoder) {
-        User entity = new User(user.username(), passwordEncoder.encode(user.password()), user.email());
-        entity.getRoles().add("USER");
-        return entity;
+        return new User(user.username(), passwordEncoder.encode(user.password()), user.email());
     }
 
     public User(String username, String password, String email) {
@@ -84,6 +74,8 @@ public class User implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
+        return admin
+                ? List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("ROLE_ADMIN"))
+                : List.of(new SimpleGrantedAuthority("ROLE_USER"));
     }
 }
