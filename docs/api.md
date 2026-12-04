@@ -11,6 +11,8 @@ servidor. En local, su dirección base es `http://localhost:8080`.
 | `POST /auth/login` | Comprueba `username` y `password`. Devuelve el JWT en la cabecera `Authorization` y un token de renovación en una cookie. |
 | `POST /auth/refresh` | Usa la cookie para renovar el JWT y la propia cookie. |
 | `POST /auth/logout` | Cierra la sesión y revoca los tokens de renovación del usuario. |
+| `GET /auth/google` · `POST /auth/google` | Configura el botón e inicia sesión con la credencial de Google. En el primer acceso se elige un nombre público. |
+| `POST /auth/google/link` | Vincula Google a la cuenta con la que ya has iniciado sesión. |
 
 Para llamar a una ruta protegida, envía el JWT en
 `Authorization: Bearer <token>`. Envía los cuerpos JSON con

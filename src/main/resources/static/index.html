@@ -86,6 +86,12 @@
                             <div id="loginError" class="formError" role="alert"></div>
                             <button type="submit" class="btn btnPrimary btnBlock btnLg">Entrar a jugar</button>
                         </form>
+                        <div id="googleLogin" class="googleEntry"></div>
+                        <form id="googleSignup" hidden>
+                            <label class="field" for="googleUsername">Nombre público</label>
+                            <input id="googleUsername" autocomplete="username" minlength="3" maxlength="50" required>
+                            <button class="btn btnPrimary" type="submit">Crear mi cuenta</button>
+                        </form>
                         <p class="authHint">¿Solo quieres probar? Usa <code>ana</code> / <code>ana123</code>.</p>
                     </div>
 
@@ -320,6 +326,7 @@
                         </section>
                         <section class="panel">
                             <header class="panelHead"><h2 class="panelTitle panelTitleSm">Editar perfil</h2></header>
+                            <div id="googleLink" class="googleEntry"></div>
                             <form id="profileForm" novalidate>
                                 <label class="field">
                                     <span class="fieldLabel">Nombre de usuario</span>

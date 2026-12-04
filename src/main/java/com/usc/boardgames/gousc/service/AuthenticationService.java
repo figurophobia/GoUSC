@@ -8,25 +8,29 @@ import com.usc.boardgames.gousc.repository.RefreshTokenRepository;
 import com.usc.boardgames.gousc.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +39,7 @@ public class AuthenticationService {
 
     private final AuthenticationManager authenticationManager;
     private final JwtEncoder jwtEncoder;
+    private final PasswordEncoder passwordEncoder;
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
 
@@ -54,6 +59,41 @@ public class AuthenticationService {
                 UsernamePasswordAuthenticationToken.unauthenticated(credentials.username(), credentials.password()));
         User user = (User) auth.getPrincipal();
 
+        return issueTokens(user);
+    }
+
+    @Transactional
+    public Tokens loginWithGoogle(Jwt identity, String username) {
+        var existing = userRepository.findByGoogleSubject(identity.getSubject());
+        if (existing.isPresent()) return issueTokens(existing.get());
+        if (username == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Elige un nombre de jugador");
+        String email = Boolean.TRUE.equals(identity.getClaimAsBoolean("email_verified"))
+                ? identity.getClaimAsString("email") : null;
+        var user = new User(username, passwordEncoder.encode(randomToken()), email);
+        user.setGoogleSubject(identity.getSubject());
+        return issueTokens(saveGoogleUser(user));
+    }
+
+    @Transactional
+    public void linkGoogle(Long userId, Jwt identity) {
+        var user = userRepository.findForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (user.getGoogleSubject() != null && !user.getGoogleSubject().equals(identity.getSubject())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya tienes otra cuenta de Google vinculada");
+        }
+        user.setGoogleSubject(identity.getSubject());
+        saveGoogleUser(user);
+    }
+
+    private User saveGoogleUser(User user) {
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El nombre o la cuenta de Google ya está en uso");
+        }
+    }
+
+    private Tokens issueTokens(User user) {
         return new Tokens(generateToken(user), generateRefreshToken(user.getId()));
     }
 
@@ -69,7 +109,7 @@ public class AuthenticationService {
         User user = userRepository.findById(stored.getUserId())
                 .orElseThrow(() -> new InvalidRefreshTokenException());
 
-        return new Tokens(generateToken(user), generateRefreshToken(user.getId()));
+        return issueTokens(user);
     }
 
     /** Logout: revoca todos los refresh tokens del usuario. */
@@ -93,11 +133,15 @@ public class AuthenticationService {
     }
 
     private String generateRefreshToken(Long userId) {
-        byte[] random = new byte[32];
-        RANDOM.nextBytes(random);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        String token = randomToken();
         refreshTokenRepository.save(new RefreshToken(digest(token), userId, Instant.now().plus(refreshTTL)));
         return token;
+    }
+
+    private static String randomToken() {
+        byte[] random = new byte[32];
+        RANDOM.nextBytes(random);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
     }
 
     private static String digest(String token) {

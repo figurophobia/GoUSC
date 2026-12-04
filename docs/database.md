@@ -18,3 +18,6 @@ una piedra negra en D4. También se guarda la posición anterior para comprobar
 el ko y el historial de jugadas para consultarlo después.
 
 Las relaciones y columnas se pueden consultar en las [entidades Java](../src/main/java/com/usc/boardgames/gousc/model/entity).
+
+Si vinculas Google a tu cuenta, `users.google_subject` guarda el identificador
+de Google.

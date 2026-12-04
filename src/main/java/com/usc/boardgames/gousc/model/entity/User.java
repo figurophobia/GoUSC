@@ -49,6 +49,9 @@ public class User implements UserDetails {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean admin;
 
+    @Column(unique = true)
+    private String googleSubject;
+
     @Column(nullable = false)
     private Integer elo = 1500;
 

@@ -45,3 +45,10 @@ de datos en marcha y usa `./mvnw test`.
 
 - [Base de datos](docs/database.md) · Qué se guarda y cómo se relacionan las tablas.
 - [Endpoints de la API](docs/api.md) · Cómo iniciar sesión, crear una partida, jugar y enviar mensajes.
+
+## Inicio de sesión con Google
+
+Para activar el botón, crea un cliente OAuth de tipo aplicación web en Google,
+añade el origen desde el que abres el juego (por ejemplo `http://localhost:8080`)
+y configura `AUTH_GOOGLE_CLIENT_ID` en el entorno. Con Docker, ponlo en `.env`.
+Si el valor está vacío, el juego ofrece el acceso por usuario y contraseña.

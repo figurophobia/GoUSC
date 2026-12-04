@@ -1548,3 +1548,5 @@ input:focus {
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.googleEntry:not(:empty) { display: grid; gap: .5rem; padding-block: .75rem; }

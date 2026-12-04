@@ -204,10 +204,10 @@ function jsonPatch(operations) {
 
 async function apiFetch(path, options = {}, retried = false) {
     const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-    const isAuth = path.startsWith('/auth/');
-    if (accessToken && (!isAuth || path === '/auth/logout')) headers['Authorization'] = 'Bearer ' + accessToken;
+    const needsBearer = !path.startsWith('/auth/') || ['/auth/logout', '/auth/google/link'].includes(path);
+    if (accessToken && needsBearer) headers['Authorization'] = 'Bearer ' + accessToken;
     const res = await fetch(API_BASE + path, { ...options, headers });
-    if (res.status === 401 && !isAuth && !retried) {
+    if (res.status === 401 && needsBearer && !retried) {
         // Access token caducado: se renueva con el refresh token y se repite la petición una vez
         if (await refreshToken()) return apiFetch(path, options, true);
         if (state.user) {
@@ -228,6 +228,10 @@ async function login(username, password) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password })
     });
+    return useLoginResponse(res);
+}
+
+async function useLoginResponse(res) {
     if (!res.ok) throw await toError(res);
     accessToken = bearerOf(res);
     return apiFetch(`/users/${tokenUserId(accessToken)}`);
@@ -743,6 +747,8 @@ function setAuth(user) {
         loadFriends();
         refreshMe();
     } else {
+        googleCredential = null;
+        $('googleSignup').hidden = true;
         store.del('gousc_user');
         accessToken = null;
         state.gameId = null;
@@ -751,6 +757,7 @@ function setAuth(user) {
         $('loginSection').hidden = false;
         document.title = BASE_TITLE;
         drawHero();
+        showGoogleButton(false);
     }
 }
 
@@ -773,6 +780,90 @@ async function refreshMe() {
 }
 
 /* ============================================================ acceso ===== */
+
+let googleScript;
+let googleCredential;
+
+function loadGoogleScript() {
+    if (!googleScript) {
+        googleScript = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://accounts.google.com/gsi/client';
+            script.onload = resolve;
+            script.onerror = () => {
+                script.remove();
+                googleScript = null;
+                reject(new Error('No se pudo cargar el acceso con Google'));
+            };
+            document.head.appendChild(script);
+        });
+    }
+    return googleScript;
+}
+
+async function showGoogleButton(link) {
+    const target = $(link ? 'googleLink' : 'googleLogin');
+    target.replaceChildren();
+    try {
+        const setup = await apiFetch('/auth/google');
+        if (!setup) return;
+        await loadGoogleScript();
+        if (link ? !state.user || state.view !== 'profileView' : !!state.user) return;
+        const accounts = window.google.accounts.id;
+        accounts.initialize({
+            client_id: setup.clientId,
+            nonce: setup.nonce,
+            callback: ({ credential }) => {
+                if (link ? !!state.user && state.view === 'profileView' : !state.user) {
+                    handleGoogleCredential(credential, link);
+                }
+            }
+        });
+        accounts.renderButton(target, { theme: 'outline', text: link ? 'continue_with' : 'signin_with' });
+        if (link) target.prepend(document.createTextNode('Vincular cuenta de Google'));
+    } catch (error) {
+        target.textContent = error.message;
+    }
+}
+
+async function handleGoogleCredential(credential, link, username) {
+    const options = { method: 'POST', body: JSON.stringify({ credential, username }) };
+    try {
+        if (link) {
+            await apiFetch('/auth/google/link', options);
+            $('googleLink').textContent = 'Cuenta de Google vinculada';
+        } else {
+            const response = await fetch(API_BASE + '/auth/google', {
+                ...options, headers: { 'Content-Type': 'application/json' }
+            });
+            if (response.status === 409 && username == null) {
+                googleCredential = credential;
+                $('googleSignup').hidden = false;
+                $('googleUsername').focus();
+                return;
+            }
+            const user = await useLoginResponse(response);
+            googleCredential = null;
+            $('googleSignup').hidden = true;
+            $('loginError').textContent = '';
+            setAuth(user);
+        }
+    } catch (error) {
+        if (link) toast('error', error.message, 'No se pudo vincular Google');
+        else $('loginError').textContent = error.message;
+        if (error.status === 401) {
+            googleCredential = null;
+            $('googleSignup').hidden = true;
+            showGoogleButton(link);
+        }
+    }
+}
+
+$('googleSignup').addEventListener('submit', event => {
+    event.preventDefault();
+    const username = $('googleUsername').value.trim();
+    if (googleCredential && username.length >= 3) handleGoogleCredential(googleCredential, false, username);
+});
 
 document.querySelectorAll('.segBtn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1284,6 +1375,7 @@ function renderChatBox(box, msgs, keepScroll, showNames) {
 /* ============================================================= perfil ===== */
 
 async function loadProfile() {
+    showGoogleButton(true);
     await refreshMe();
     renderProfile();
     fillEditFields();

@@ -8,6 +8,7 @@ import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.repository.UserRepository;
 import com.usc.boardgames.gousc.service.AuthenticationService;
 import com.usc.boardgames.gousc.service.GameService;
+import com.usc.boardgames.gousc.service.GoogleIdentity;
 import com.usc.boardgames.gousc.service.UserService;
 import jakarta.servlet.http.Cookie;
 import java.util.UUID;
@@ -17,6 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -66,6 +70,9 @@ class ApiTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @MockitoBean
+    private GoogleIdentity google;
 
     private static final String REFRESH_COOKIE = "__Secure-RefreshToken";
     private static final MediaType JSON_PATCH = MediaType.parseMediaType("application/json-patch+json");
@@ -166,6 +173,38 @@ class ApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("{'boardSize':'NINE','mode':'CASUAL'}")))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void googleSignupAndLinkUseTheLocalAccount() throws Exception {
+        when(google.clientId()).thenReturn("test-client");
+        Cookie nonce = mvc.perform(get("/auth/google"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clientId").value("test-client"))
+                .andReturn().getResponse().getCookie("__Host-GoogleLoginNonce");
+        Jwt identity = Jwt.withTokenValue("verified").header("alg", "RS256")
+                .subject("google-test").claim("email_verified", true).claim("email", "google@example.com").build();
+        var existing = newUser();
+        Jwt linkedIdentity = Jwt.withTokenValue("verified-link").header("alg", "RS256")
+                .subject("google-link-test").build();
+        when(google.verify("verified", nonce.getValue())).thenReturn(identity);
+        when(google.verify("verified-link", nonce.getValue())).thenReturn(linkedIdentity);
+
+        var request = post("/auth/google").cookie(nonce).contentType(MediaType.APPLICATION_JSON);
+        mvc.perform(request.content(body("{'credential':'verified'}")))
+                .andExpect(status().isConflict());
+        String alias = "go_" + UUID.randomUUID().toString().substring(0, 8);
+        mvc.perform(request.content(body("{'credential':'verified','username':'" + alias + "'}")))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().httpOnly(REFRESH_COOKIE, true));
+        mvc.perform(request.content(body("{'credential':'verified'}")))
+                .andExpect(status().isNoContent());
+        assertTrue(userRepository.findByGoogleSubject("google-test").orElseThrow().getUsername().equals(alias));
+
+        mvc.perform(post("/auth/google/link").with(as(existing)).cookie(nonce)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("{'credential':'verified-link'}")))
+                .andExpect(status().isNoContent());
+        assertTrue(userRepository.findByGoogleSubject("google-link-test").orElseThrow().getId().equals(existing.id()));
     }
 
     @Test
