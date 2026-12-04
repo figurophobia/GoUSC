@@ -132,7 +132,7 @@ public class GameService {
         if (move.isPass()) {
             return doPass(game);
         }
-        if (move.x() == null || move.y() == null) {
+        if (!move.isValidMove()) {
             throw new InvalidMoveException(InvalidMoveException.Reason.OUT_OF_RANGE);
         }
 
