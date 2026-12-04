@@ -10,6 +10,7 @@ import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.repository.GameRepository;
 import com.usc.boardgames.gousc.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import java.util.List;
 public class MessageService {
 
     private final MessageRepository messageRepository;
+    private final ApplicationEventPublisher events;
     private final GameRepository gameRepository;
     private final UserService userService;
 
@@ -44,7 +46,7 @@ public class MessageService {
     @Transactional
     public Message sendGame(Long gameId, Long senderId, String content)
             throws GameNotFoundException, GameStateException, NotAPlayerException, UserNotFoundException {
-        var game = gameRepository.findById(gameId)
+        var game = gameRepository.findForUpdate(gameId)
                 .orElseThrow(() -> new GameNotFoundException(gameId));
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
@@ -56,7 +58,9 @@ public class MessageService {
 
         var message = new com.usc.boardgames.gousc.model.entity.Message(
                 senderEntity, null, game, content);
-        return Message.from(messageRepository.save(message));
+        Message saved = Message.from(messageRepository.save(message));
+        events.publishEvent(new GameEvents.Changed(gameId));
+        return saved;
     }
 
     /** Un mensaje concreto: lo ven el remitente, el destinatario o los jugadores de su partida. */

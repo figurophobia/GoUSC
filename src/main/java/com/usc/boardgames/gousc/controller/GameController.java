@@ -17,6 +17,8 @@ import com.usc.boardgames.gousc.model.dto.Views;
 import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.service.GameService;
+import com.usc.boardgames.gousc.service.GameEvents;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.usc.boardgames.gousc.service.MessageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -38,6 +40,7 @@ import java.util.List;
 public class GameController {
 
     private final GameService games;
+    private final GameEvents events;
     private final MessageService messages;
 
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -49,6 +52,15 @@ public class GameController {
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    @GetMapping(path = "{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter observe(@PathVariable Long id, jakarta.servlet.http.HttpServletResponse response)
+            throws GameNotFoundException {
+        games.get(id);
+        response.setHeader("Cache-Control", "no-cache");
+        response.setHeader("X-Accel-Buffering", "no");
+        return events.subscribe(id);
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)

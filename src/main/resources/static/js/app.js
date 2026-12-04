@@ -747,6 +747,7 @@ function setAuth(user) {
         loadFriends();
         refreshMe();
     } else {
+        stopGameEvents();
         googleCredential = null;
         $('googleSignup').hidden = true;
         store.del('gousc_user');
@@ -922,6 +923,7 @@ function switchView(viewId) {
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
 
     if (leavingGame) {
+        stopGameEvents();
         state.gameId = null;
         state.game = null;
         resetBoardFx();
@@ -1695,6 +1697,7 @@ function ensureFxLoop() {
 async function openGame(gameId) {
     try {
         const g = await apiFetch(`/games/${gameId}`);
+        stopGameEvents();
         state.gameId = String(gameId);
         state.game = null;
         lastGameChatJson = '';
@@ -1703,7 +1706,7 @@ async function openGame(gameId) {
         $('leaveConfirm').hidden = true;
         switchView('gameView');
         applyGame(g);
-        loadGameChat(true);
+        watchGame(state.gameId);
         requestAnimationFrame(fitBoard);
     } catch (err) {
         toast('error', err.message, err.title || 'No se pudo abrir la partida');
@@ -1902,17 +1905,80 @@ function renderOverlay(g, mine) {
     }
 }
 
+let gameStream = null;
+let streamConnected = false;
+let gameRefreshPending = false;
+
+function stopGameEvents() {
+    gameStream?.abort();
+    gameStream = null;
+    streamConnected = false;
+}
+
+async function watchGame(id) {
+    const controller = new AbortController();
+    gameStream = controller;
+    const { signal } = controller;
+    while (!signal.aborted) {
+        try {
+            const path = API_BASE + `/games/${id}/events`;
+            const connect = () => fetch(path, { signal, headers: { Authorization: 'Bearer ' + accessToken } });
+            let response = await connect();
+            if (response.status === 401 && await refreshToken() && !signal.aborted) response = await connect();
+            if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
+                await response.body?.cancel();
+                throw new Error('Canal de partida no disponible');
+            }
+
+            streamConnected = true;
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+            let pending = '';
+            try {
+                while (!signal.aborted) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    pending += value;
+                    const eventEnd = pending.lastIndexOf('\n\n');
+                    if (eventEnd < 0) continue;
+                    pending = pending.slice(eventEnd + 2);
+                    refreshActiveGame();
+                }
+            } finally {
+                reader.releaseLock();
+            }
+        } catch (error) {
+            if (signal.aborted) return;
+        } finally {
+            if (gameStream === controller) streamConnected = false;
+        }
+        if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 750));
+    }
+}
+
 async function refreshActiveGame() {
-    if (!state.gameId || inflight.game) return;
+    if (!state.gameId) return;
+    if (inflight.game) { gameRefreshPending = true; return; }
     inflight.game = true;
     const id = state.gameId;
     try {
         const g = await apiFetch(`/games/${id}`);
         if (state.gameId !== id || !g) return;
-        if (JSON.stringify(g) !== JSON.stringify(state.game)) applyGame(g);
-        loadGameChat(false);
-    } catch (e) { /* conexión intermitente: se reintenta en el siguiente tick */ }
-    finally { inflight.game = false; }
+        const current = state.game;
+        const terminal = game => game && ['FINISHED', 'ABANDONED'].includes(game.status);
+        if (moveEntries(g).length >= moveEntries(current).length
+                && (!terminal(current) || terminal(g))
+                && !(current?.status === 'ACTIVE' && g.status === 'WAITING')
+                && JSON.stringify(g) !== JSON.stringify(current)) applyGame(g);
+        await loadGameChat(false);
+    } catch (error) {
+        // El siguiente evento o el sondeo durante una desconexión vuelve a intentarlo.
+    } finally {
+        inflight.game = false;
+        if (gameRefreshPending) {
+            gameRefreshPending = false;
+            refreshActiveGame();
+        }
+    }
 }
 
 /* ------------------------------------------------------------- jugar --- */
@@ -1936,10 +2002,13 @@ let moving = false;
 async function sendMove(body) {
     if (moving) return;
     moving = true;
+    const id = state.gameId;
     try {
-        const g = await apiFetch(`/games/${state.gameId}/moves`, { method: 'POST', body: JSON.stringify(body) });
-        hoverPoint = null;
-        applyGame(g);
+        const g = await apiFetch(`/games/${id}/moves`, { method: 'POST', body: JSON.stringify(body) });
+        if (state.gameId === id && moveEntries(state.game).length <= moveEntries(g).length) {
+            hoverPoint = null;
+            applyGame(g);
+        }
     } catch (err) {
         const info = moveErrorMessage(err);
         toast('error', info.msg, info.title);
@@ -2723,7 +2792,7 @@ function tick() {
     if (document.hidden || !state.user) return;
     ticks++;
     switch (state.view) {
-        case 'gameView': refreshActiveGame(); break;
+        case 'gameView': if (!streamConnected) refreshActiveGame(); break;
         case 'lobbyView': loadGames(); if (ticks % 4 === 0) loadRanking(); break;
         case 'rankingView': loadRanking(); break;
         case 'friendsView': loadFriends(); break;

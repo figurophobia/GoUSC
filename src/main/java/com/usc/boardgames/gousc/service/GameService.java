@@ -13,6 +13,7 @@ import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.model.entity.StoneColor;
 import com.usc.boardgames.gousc.repository.GameRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Example;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,6 +33,7 @@ import java.util.Map;
 public class GameService {
 
     private final GameRepository gameRepository;
+    private final ApplicationEventPublisher events;
     private final UserService userService;
     private final GoRules goRules;
     private final EloService eloService;
@@ -48,7 +50,7 @@ public class GameService {
     @Transactional
     public com.usc.boardgames.gousc.model.dto.Game join(Long gameId, Long joinerId)
             throws GameNotFoundException, GameFullException, GameStateException, UserNotFoundException {
-        var game = find(gameId);
+        var game = findForUpdate(gameId);
         if (game.getWhitePlayer() != null) {
             throw new GameFullException(gameId);
         }
@@ -58,15 +60,24 @@ public class GameService {
         if (game.getBlackPlayer().getId().equals(joinerId)) {
             throw new GameStateException(gameId, "Ya eres el jugador de las negras");
         }
-        game.setWhitePlayer(userService.entity(joinerId));
-        game.setStatus(GameStatus.ACTIVE);
-        return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
+        return activate(game, userService.entity(joinerId));
+    }
+
+    private com.usc.boardgames.gousc.model.dto.Game activate(
+            Game game, com.usc.boardgames.gousc.model.entity.User whitePlayer) {
+        game.setWhitePlayer(whitePlayer).setStatus(GameStatus.ACTIVE);
+        return changed(game);
+    }
+
+    private com.usc.boardgames.gousc.model.dto.Game changed(Game game) {
+        events.publishEvent(new GameEvents.Changed(game.getId()));
+        return com.usc.boardgames.gousc.model.dto.Game.from(game);
     }
 
     @Transactional
     public com.usc.boardgames.gousc.model.dto.Game leave(Long gameId, Long userId)
             throws GameNotFoundException, GameStateException, NotAPlayerException {
-        var game = find(gameId);
+        var game = findForUpdate(gameId);
         if (game.getStatus() == GameStatus.FINISHED || game.getStatus() == GameStatus.ABANDONED) {
             throw new GameStateException(gameId, "La partida ya ha terminado");
         }
@@ -91,7 +102,7 @@ public class GameService {
             applyElo(game, game.getWinner(),
                     color == StoneColor.BLACK ? game.getBlackPlayer() : game.getWhitePlayer());
         }
-        return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
+        return changed(game);
     }
 
     /** Partidas filtradas por los campos no nulos de la sonda (Query By Example), paginadas. */
@@ -120,7 +131,7 @@ public class GameService {
     public com.usc.boardgames.gousc.model.dto.Game playMove(Long gameId, Long userId,
                                                              com.usc.boardgames.gousc.model.dto.Move move)
             throws GameNotFoundException, GameStateException, InvalidMoveException, NotAPlayerException {
-        var game = find(gameId);
+        var game = findForUpdate(gameId);
         if (game.getStatus() != GameStatus.ACTIVE) {
             throw new GameStateException(gameId, "La partida no está en curso");
         }
@@ -152,7 +163,7 @@ public class GameService {
         game.setConsecutivePasses(0);
         appendMove(game, goRules.formatCoordinate(move.x(), move.y()));
 
-        return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
+        return changed(game);
     }
 
     private com.usc.boardgames.gousc.model.dto.Game doPass(Game game) {
@@ -163,7 +174,7 @@ public class GameService {
         if (game.getConsecutivePasses() >= 2) {
             finishGame(game);
         }
-        return com.usc.boardgames.gousc.model.dto.Game.from(gameRepository.save(game));
+        return changed(game);
     }
 
     private void finishGame(Game game) {
@@ -200,6 +211,11 @@ public class GameService {
         } else {
             game.setEloChangeBlack(deltas[1]).setEloChangeWhite(deltas[0]);
         }
+    }
+
+    private Game findForUpdate(Long gameId) throws GameNotFoundException {
+        return gameRepository.findForUpdate(gameId)
+                .orElseThrow(() -> new GameNotFoundException(gameId));
     }
 
     private Game find(Long gameId) throws GameNotFoundException {

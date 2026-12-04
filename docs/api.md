@@ -47,3 +47,9 @@ Los listados de mensajes admiten `before` para pedir mensajes anteriores y
 `limit` para fijar cuántos devuelve la API.
 
 Las rutas se definen en los [controladores](../src/main/java/com/usc/boardgames/gousc/controller).
+
+## Avisos en directo
+
+`GET /games/{id}/events` abre un flujo SSE autenticado. Cada aviso indica que
+el cliente debe volver a leer la partida y su chat por REST. Los avisos se
+envían después de que se confirmen los cambios en la base de datos.
