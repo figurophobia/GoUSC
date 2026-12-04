@@ -1711,6 +1711,7 @@ async function openGame(gameId) {
     try {
         const g = await apiFetch(`/games/${gameId}`);
         stopGameEvents();
+        replayFrames = null;
         state.gameId = String(gameId);
         state.game = null;
         lastGameChatJson = '';
@@ -1781,6 +1782,7 @@ function applyGame(g) {
 
     renderTurn(g, mine);
     renderMoves(g);
+    configureReplay(g);
     renderActions(g, mine);
     renderResult(g, mine);
     renderOverlay(g, mine);
@@ -2120,21 +2122,63 @@ function fitBoard() {
     drawBoard();
 }
 
+let replayFrames = null;
+
+function configureReplay(game) {
+    const entries = moveEntries(game);
+    const available = ['FINISHED', 'ABANDONED'].includes(game.status) && entries.length > 0;
+    $('replayControls').hidden = !available;
+    if (!available || replayFrames) return;
+
+    replayFrames = [{ board: {}, previous: null, last: null }];
+    $('replayPosition').max = entries.length;
+    $('replayPosition').value = entries.length;
+    $('replayLabel').textContent = `Repetición · ${entries.length} de ${entries.length}`;
+}
+
+function replayFrame(game) {
+    if (!game || !replayFrames) return null;
+    const entries = moveEntries(game);
+    const position = Number($('replayPosition').value);
+    if (position === entries.length) return null;
+    while (replayFrames.length <= position) {
+        const index = replayFrames.length - 1;
+        const frame = replayFrames[index];
+        const point = Board.parseCoord(entries[index]);
+        if (!point) {
+            replayFrames.push(frame);
+            continue;
+        }
+        const move = LocalGo.play(frame.board, boardSize(), index % 2 === 0 ? 'B' : 'W',
+            point.x, point.y, frame.previous);
+        if (!move.board) return null;
+        replayFrames.push({ board: move.board, previous: frame.board, last: point });
+    }
+    return replayFrames[position];
+}
+
+$('replayPosition').addEventListener('input', () => {
+    const position = $('replayPosition');
+    $('replayLabel').textContent = `Repetición · ${position.value} de ${position.max}`;
+    drawBoard();
+});
+
 function drawBoard() {
     const g = state.game;
     const mine = myColor(g);
     const now = performance.now();
+    const replay = replayFrame(g);
     Board.draw(bctx, {
         px: boardPx,
         dpr: boardDpr,
         size: boardSize(),
-        board: parseBoard(g ? g.boardState : null),
-        last: lastMove(g),
+        board: replay ? replay.board : parseBoard(g ? g.boardState : null),
+        last: replay ? replay.last : lastMove(g),
         ghost: hoverPoint && canPlay() ? hoverPoint : null,
         ghostColor: mine === 'WHITE' ? 'W' : 'B',
         fx: {
             captures: captureFx ? { items: captureFx.items, elapsed: now - captureFx.start } : null,
-            score: scoreFx ? {
+            score: scoreFx && !replay ? {
                 points: scoreFx.points,
                 elapsed: scoreFx.static ? 0 : now - scoreFx.start,
                 static: scoreFx.static

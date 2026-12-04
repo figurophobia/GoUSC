@@ -1549,5 +1549,15 @@ input:focus {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.googleEntry:not(:empty) { display: grid; gap: .5rem; padding-block: .75rem; }
-.matchmakingEntry { padding: .75rem 1rem; }
+.googleEntry:not(:empty), .matchmakingEntry {
+    padding-block: .75rem;
+}
+
+.googleEntry:not(:empty), .replayControls:not([hidden]) {
+    display: grid;
+    gap: .5rem;
+}
+
+.matchmakingEntry, .replayControls {
+    padding-inline: 1rem;
+}

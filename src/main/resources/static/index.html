@@ -428,6 +428,10 @@
                                 <section class="panel movesPanel">
                                     <div class="turnBanner" id="gameTurn"></div>
                                     <div class="moveList" id="moveList"></div>
+                                    <div id="replayControls" class="replayControls" hidden>
+                                        <label for="replayPosition" id="replayLabel">Repetición</label>
+                                        <input id="replayPosition" type="range" min="0" value="0">
+                                    </div>
                                     <div class="gameActions" id="gameActions">
                                         <button id="passBtn" class="btn btnGhost" type="button"><svg class="ic"><use href="#i-hand"/></svg><span>Pasar</span></button>
                                         <button id="leaveBtn" class="btn btnGhost btnDangerText" type="button"><svg class="ic"><use href="#i-flag"/></svg><span>Abandonar</span></button>
