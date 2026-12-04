@@ -6,31 +6,27 @@ import com.usc.boardgames.gousc.model.entity.RefreshToken;
 import com.usc.boardgames.gousc.model.entity.User;
 import com.usc.boardgames.gousc.repository.RefreshTokenRepository;
 import com.usc.boardgames.gousc.repository.UserRepository;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Date;
-import java.util.List;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class AuthenticationService {
     private final AuthenticationManager authenticationManager;
-    private final KeyPair keyPair;
+    private final JwtEncoder jwtEncoder;
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
 
@@ -77,36 +73,17 @@ public class AuthenticationService {
         refreshTokenRepository.deleteAllByUserId(userId);
     }
 
-    /** Verifica firma y caducidad del JWT y construye la identidad sin consultar la base de datos. */
-    public Authentication parseJWT(String token) throws JwtException {
-        Claims claims = Jwts.parser()
-                .verifyWith(keyPair.getPublic())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-
-        List<?> roles = claims.get("roles", List.class);
-
-        // El principal es el id del usuario (claim "sub"): en los controllers, @AuthenticationPrincipal Long
-        return UsernamePasswordAuthenticationToken.authenticated(
-                Long.valueOf(claims.getSubject()),
-                null,
-                roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList()
-        );
-    }
-
-    /** sub = id del usuario (inmutable, aunque cambie el nombre de usuario). */
     public String generateToken(User user) {
         Instant now = Instant.now();
-        return Jwts.builder()
+        var claims = JwtClaimsSet.builder()
                 .subject(String.valueOf(user.getId()))
                 .claim("username", user.getUsername())
                 .claim("roles", user.getRoles())
-                .issuedAt(Date.from(now))
-                .notBefore(Date.from(now))
-                .expiration(Date.from(now.plus(tokenTTL)))
-                .signWith(keyPair.getPrivate())
-                .compact();
+                .issuedAt(now)
+                .notBefore(now)
+                .expiresAt(now.plus(tokenTTL))
+                .build();
+        return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
 
     private String generateRefreshToken(Long userId) {

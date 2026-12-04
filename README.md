@@ -122,7 +122,7 @@ GoUSC/
 
 ## API REST (resumen)
 
-Autenticación con **JWT** (Spring Security + jjwt, firma RSA). `POST /auth/login` devuelve
+Autenticación con **JWT** (Spring Security Resource Server, firma RSA). `POST /auth/login` devuelve
 204 con el token en la cabecera `Authorization: Bearer …` (15 min) y un refresh token en una
 cookie HttpOnly (`/auth/refresh` lo rota). El resto de rutas exigen el token; el usuario sale
 del propio token. Contraseñas cifradas con BCrypt; roles `USER` y `ADMIN`.

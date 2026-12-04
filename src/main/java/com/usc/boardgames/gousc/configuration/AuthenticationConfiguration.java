@@ -12,6 +12,11 @@ import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 import java.io.InputStream;
 import java.security.KeyPair;
@@ -19,6 +24,9 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 
 @Slf4j
 @Configuration
@@ -50,6 +58,21 @@ public class AuthenticationConfiguration {
         authenticationProvider.setUserDetailsPasswordService(passwordService);
 
         return new ProviderManager(authenticationProvider);
+    }
+
+    @Bean
+    public JwtEncoder jwtEncoder(KeyPair keys) {
+        return NimbusJwtEncoder.withKeyPair(
+                (RSAPublicKey) keys.getPublic(), (RSAPrivateKey) keys.getPrivate()).build();
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder(KeyPair keys) {
+        var decoder = NimbusJwtDecoder.withPublicKey((RSAPublicKey) keys.getPublic()).build();
+        var timestamps = new JwtTimestampValidator(Duration.ZERO);
+        timestamps.setAllowEmptyExpiryClaim(false);
+        decoder.setJwtValidator(timestamps);
+        return decoder;
     }
 
     /**
