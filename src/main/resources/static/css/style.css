@@ -72,8 +72,11 @@
     color-scheme: light;
     /* Contraste reforzado: el fondo se separa de los paneles y los grises se leen bien */
     --bg: #e4ddcf;
-    --bg-pattern: rgba(80, 55, 25, .06);
-    --bg-glow: linear-gradient(transparent, transparent), linear-gradient(transparent, transparent);
+    --bg-pattern: rgba(120, 62, 32, .085);
+    /* como en oscuro: luz roja suave arriba y un toque dorado abajo a la derecha */
+    --bg-glow:
+        radial-gradient(1100px 520px at 50% -120px, rgba(200, 70, 59, .13), transparent 70%),
+        radial-gradient(900px 600px at 100% 100%, rgba(217, 166, 70, .1), transparent 70%);
     --panel: #fffdf9;
     --panel-2: #f3ede3;
     --panel-3: #e8e0d2;
@@ -807,7 +810,14 @@ input:focus {
     background: var(--panel-3);
     box-shadow: var(--shadow);
 }
-.pool:hover::before { opacity: .6; }
+/* al pasar por encima, la rejilla se marca en el rojo del sello y ocupa más tarjeta */
+.pool:hover::before {
+    opacity: 1;
+    background-image:
+        linear-gradient(color-mix(in srgb, var(--accent) 40%, var(--line)) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--accent) 40%, var(--line)) 1px, transparent 1px);
+    mask-image: radial-gradient(circle at center, #000 0, transparent 95%);
+}
 .pool:active { transform: translateY(0); }
 .pool:disabled { opacity: .55; pointer-events: none; }
 .poolSize {
