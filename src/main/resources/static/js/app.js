@@ -341,6 +341,9 @@ document.addEventListener('pointerdown', () => { if (prefs.sound) Sound.ensure()
 /* ============================================================== tablero === */
 
 /** Dibujo del goban: madera de kaya procedural, piedras de pizarra y concha. */
+const PLACE_DROP_MS = 200;     // caída de una piedra nueva
+const PLACE_RIPPLE_MS = 650;   // onda que deja en el tablero
+
 const Board = (() => {
     const COLS = 'ABCDEFGHJKLMNOPQRST';
     const woodCache = new Map();
@@ -490,7 +493,8 @@ const Board = (() => {
     /**
      * opts: { px, dpr, size, board, last, ghost, ghostColor, coords, padRatio, marks, fx }
      * board: objeto { "x,y": "B" | "W" } tal y como lo guarda el backend.
-     * fx: efectos transitorios { captures: { items, elapsed }, score: { points, elapsed, static } }.
+     * fx: efectos transitorios { captures: { items, elapsed }, score: { points, elapsed, static },
+     *     place: { x, y, elapsed } } (piedra recién colocada: cae y deja una onda).
      */
     function draw(ctx, opts) {
         const { px, dpr = 1, size, board = {}, last = null, ghost = null, ghostColor = 'B', coords = true, marks = [], fx = null } = opts;
@@ -542,17 +546,51 @@ const Board = (() => {
         }
 
         const r = m.cell * 0.47;
+        const place = fx && fx.place && board[fx.place.x + ',' + fx.place.y] ? fx.place : null;
+        const dropping = place && place.elapsed < PLACE_DROP_MS;
         for (let x = 0; x < size; x++) {
             for (let y = 0; y < size; y++) {
                 const c = board[x + ',' + y];
                 if (c !== 'B' && c !== 'W') continue;
+                if (dropping && place.x === x && place.y === y) continue;
                 const [cx, cy] = toPx(x, y, size, m);
                 stone(ctx, cx, cy, r, c, null, x * 31 + y * 17);
             }
         }
 
-        // marca de la última jugada: anillo rojo sello
-        if (last && board[last.x + ',' + last.y]) {
+        // piedra recién colocada: onda en la madera y caída con un pequeño asentamiento
+        if (place) {
+            const [cx, cy] = toPx(place.x, place.y, size, m);
+            const u = Math.min(1, place.elapsed / PLACE_RIPPLE_MS);
+            if (u < 1) {
+                for (const lag of [0, 0.22]) {
+                    const v = Math.max(0, (u - lag) / (1 - lag));
+                    if (v <= 0 || v >= 1) continue;
+                    const e = 1 - Math.pow(1 - v, 3);
+                    ctx.save();
+                    ctx.globalAlpha = (1 - v) * (lag ? 0.45 : 0.85);
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r * (1 + 1.5 * e), 0, Math.PI * 2);
+                    ctx.lineWidth = Math.max(1.4, r * 0.16 * (1 - v * 0.6));
+                    ctx.strokeStyle = 'rgba(70, 36, 8, .9)';
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+            if (dropping) {
+                const t = place.elapsed / PLACE_DROP_MS;
+                const k = (1 - t) * (1 - t);
+                const settle = Math.sin(t * Math.PI) * 0.04 * (t > 0.6 ? 1 : 0);
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, t * 3);
+                stone(ctx, cx, cy - r * 0.45 * k, r * (1 + 0.28 * k - settle), board[place.x + ',' + place.y],
+                    null, place.x * 31 + place.y * 17);
+                ctx.restore();
+            }
+        }
+
+        // marca de la última jugada: anillo rojo sello (cuando la piedra ya se ha asentado)
+        if (last && board[last.x + ',' + last.y] && !(dropping && last.x === place.x && last.y === place.y)) {
             const [cx, cy] = toPx(last.x, last.y, size, m);
             ctx.beginPath();
             ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
@@ -999,6 +1037,7 @@ function switchView(viewId) {
         state.gameId = null;
         state.game = null;
         resetBoardFx();
+        updateTurnTitle();
         document.title = BASE_TITLE;
     }
     if (viewId !== 'gameView') window.scrollTo({ top: 0 });
@@ -1610,6 +1649,7 @@ let boardDpr = 1;
 let hoverPoint = null;
 let lastGameChatJson = '';
 let captureFx = null;      // piedras capturadas que se desvanecen
+let placeFx = null;        // última piedra colocada: cae y deja una onda
 let scoreFx = null;        // territorio revelándose al terminar
 let counting = false;      // hay un recuento en curso (pinta el marcador flotante)
 let fxRaf = 0;
@@ -1664,11 +1704,18 @@ function capturedPoints(before, after) {
 
 function resetBoardFx() {
     captureFx = null;
+    placeFx = null;
     scoreFx = null;
     counting = false;
     if (fxRaf) { cancelAnimationFrame(fxRaf); fxRaf = 0; }
     const box = $('countOverlay');
     if (box) box.hidden = true;
+}
+
+function startPlaceFx(p) {
+    if (reduceMotion || !p) return;
+    placeFx = { x: p.x, y: p.y, start: performance.now() };
+    ensureFxLoop();
 }
 
 function startCaptureFx(points) {
@@ -1758,6 +1805,11 @@ function ensureFxLoop() {
         const now = performance.now();
         let active = false;
 
+        if (placeFx) {
+            if (now - placeFx.start < PLACE_RIPPLE_MS) active = true;
+            else placeFx = null;
+        }
+
         if (captureFx) {
             const end = captureFx.items.reduce((m, it) => Math.max(m, it.delay), 0) + 560;
             if (now - captureFx.start < end) active = true;
@@ -1816,6 +1868,7 @@ function applyGame(g) {
             const caps = (g.capturesBlack + g.capturesWhite) - (prev.capturesBlack + prev.capturesWhite);
             if (last !== '-') {
                 if (caps > 0) Sound.capture(caps); else Sound.stone();
+                startPlaceFx(lastMove(g));
                 const gone = capturedPoints(parseBoard(prev.boardState), boardNow);
                 if (gone.length) startCaptureFx(gone);
             }
@@ -1876,9 +1929,42 @@ function applyGame(g) {
         : (mine ? 'Chat cerrado' : 'Solo para jugadores');
 
     $('boardFrame').classList.toggle('readonly', !canPlay());
-    document.title = canPlay() ? `● Tu turno · Partida #${g.id}` : `Partida #${g.id} · GoUSC`;
+    updateTurnTitle();
     drawBoard();
 }
+
+/* ------------------------------------------------------- aviso de turno --- */
+
+let turnBlink = 0;
+
+/**
+ * Título de la pestaña en partida. Si te toca y estás en otra pestaña, parpadea
+ * hasta que vuelvas para que lo veas desde la barra de pestañas.
+ */
+function updateTurnTitle() {
+    const g = state.game;
+    if (state.view !== 'gameView' || !g) {
+        clearInterval(turnBlink);
+        turnBlink = 0;
+        return;
+    }
+    const base = canPlay() ? `● Tu turno · Partida #${g.id}` : `Partida #${g.id} · GoUSC`;
+    if (canPlay() && document.hidden) {
+        if (turnBlink) return;
+        let on = false;
+        turnBlink = setInterval(() => {
+            if (state.view !== 'gameView' || !canPlay() || !document.hidden) { updateTurnTitle(); return; }
+            on = !on;
+            document.title = on ? '◉ ¡Te toca jugar!' : base;
+        }, 1000);
+    } else {
+        clearInterval(turnBlink);
+        turnBlink = 0;
+    }
+    document.title = base;
+}
+
+document.addEventListener('visibilitychange', updateTurnTitle);
 
 function renderPlayerCard(el, g, color) {
     const p = color === 'BLACK' ? g.blackPlayer : g.whitePlayer;
@@ -1886,7 +1972,7 @@ function renderPlayerCard(el, g, color) {
     const isTurn = g.status === 'ACTIVE' && g.currentTurn === color;
     const isMe = p && state.user && p.id === state.user.id;
     const delta = g.mode === 'RANKED' ? (color === 'BLACK' ? g.eloChangeBlack : g.eloChangeWhite) : null;
-    el.className = `playerCard${isTurn ? ' isTurn' : ''}${p ? '' : ' empty'}`;
+    el.className = `playerCard${isTurn ? ' isTurn' : ''}${isTurn && isMe ? ' isMyTurn' : ''}${p ? '' : ' empty'}`;
     el.innerHTML = `
         <span class="stone ${color === 'BLACK' ? 'stone--b' : 'stone--w'}"></span>
         <div class="pcInfo">
@@ -1896,9 +1982,17 @@ function renderPlayerCard(el, g, color) {
         <div class="pcCaps" title="Piedras capturadas"><b>${esc(caps || 0)}</b><span>presas</span></div>`;
 }
 
+let turnWasMine = false;
+
 function renderTurn(g, mine) {
     const el = $('gameTurn');
     el.className = 'turnBanner';
+    const nowMine = g.status === 'ACTIVE' && !!mine && mine === g.currentTurn;
+    if (nowMine && !turnWasMine && !reduceMotion) {
+        void el.offsetWidth;            // reinicia la animación de entrada
+        el.classList.add('justTurned');
+    }
+    turnWasMine = nowMine;
     if (g.status === 'ACTIVE') {
         const black = g.currentTurn === 'BLACK';
         const p = black ? g.blackPlayer : g.whitePlayer;
@@ -2249,6 +2343,7 @@ function drawBoard() {
         ghost: hoverPoint && canPlay() ? hoverPoint : null,
         ghostColor: mine === 'WHITE' ? 'W' : 'B',
         fx: {
+            place: placeFx && !replay ? { x: placeFx.x, y: placeFx.y, elapsed: now - placeFx.start } : null,
             captures: captureFx ? { items: captureFx.items, elapsed: now - captureFx.start } : null,
             score: scoreFx && !replay ? {
                 points: scoreFx.points,
@@ -2265,19 +2360,97 @@ if (window.ResizeObserver) {
     window.addEventListener('resize', fitBoard);
 }
 
-/** Tablero decorativo de la pantalla de acceso. */
-function drawHero() {
-    const hero = $('heroBoard');
-    if (!hero || !hero.offsetWidth) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const px = 420;
-    hero.width = px * dpr;
-    hero.height = px * dpr;
-    const b = {};
-    [[2, 6], [3, 6], [2, 4], [3, 3], [6, 2], [5, 3], [6, 6], [4, 2], [2, 2]].forEach(([x, y]) => { b[x + ',' + y] = 'B'; });
-    [[6, 5], [5, 6], [4, 5], [5, 4], [4, 4], [6, 3], [3, 5], [7, 4]].forEach(([x, y]) => { b[x + ',' + y] = 'W'; });
-    Board.draw(hero.getContext('2d'), { px, dpr, size: 9, board: b, last: { x: 4, y: 4 }, coords: false });
+/**
+ * Tablero de la pantalla de acceso: juega solo una partida de 9×9, piedra a piedra,
+ * con la misma caída y las mismas capturas que una partida real, y vuelve a empezar.
+ * Solo se anima mientras se ve; con "reducir movimiento" muestra la posición final.
+ */
+const HERO_MOVES = [
+    [4, 4], [6, 2], [2, 6], [6, 6], [2, 2], [5, 4], [3, 3], [4, 2], [4, 6], [7, 7],
+    [6, 7], [5, 6], [7, 6], [3, 2], [8, 7], [2, 4], [7, 8], [3, 5], [3, 6], [2, 3],
+    [1, 3], [4, 5], [5, 7], [3, 4], [1, 4], [6, 4], [2, 5], [5, 2]
+];
+const HERO_STEP_MS = 1300;
+const HERO_START = 8;          // al abrir ya hay unas cuantas piedras: nunca se ve vacío
+const hero = { board: {}, prev: null, i: 0, last: null, place: null, caps: null, timer: 0, raf: 0, px: 420, dpr: 1 };
+
+function heroVisible() {
+    const c = $('heroBoard');
+    return !!c && !!c.offsetWidth && !$('loginSection').hidden && !document.hidden;
 }
+
+function heroPlay(i, animate) {
+    const [x, y] = HERO_MOVES[i];
+    const res = LocalGo.play(hero.board, 9, i % 2 ? 'W' : 'B', x, y, hero.prev);
+    if (res.error) return;
+    const gone = capturedPoints(hero.board, res.board);
+    hero.prev = hero.board;
+    hero.board = res.board;
+    hero.last = { x, y };
+    if (!animate) return;
+    const now = performance.now();
+    hero.place = { x, y, start: now };
+    hero.caps = gone.length ? { start: now, items: gone.map((p, k) => ({ ...p, delay: k * 45 })) } : null;
+}
+
+function heroReset(upTo) {
+    hero.board = {};
+    hero.prev = null;
+    hero.last = null;
+    hero.place = hero.caps = null;
+    for (hero.i = 0; hero.i < upTo; hero.i++) heroPlay(hero.i, false);
+}
+
+function heroFrame() {
+    hero.raf = 0;
+    const c = $('heroBoard');
+    if (!c) return;
+    const now = performance.now();
+    const fx = {
+        place: hero.place ? { x: hero.place.x, y: hero.place.y, elapsed: now - hero.place.start } : null,
+        captures: hero.caps ? { items: hero.caps.items, elapsed: now - hero.caps.start } : null
+    };
+    Board.draw(c.getContext('2d'), { px: hero.px, dpr: hero.dpr, size: 9, board: hero.board, last: hero.last, coords: false, fx });
+    const busy = (fx.place && fx.place.elapsed < PLACE_RIPPLE_MS) || (fx.captures && fx.captures.elapsed < 900);
+    if (busy) hero.raf = requestAnimationFrame(heroFrame);
+    else hero.place = hero.caps = null;
+}
+
+function heroTick() {
+    hero.timer = 0;
+    if (!heroVisible()) return;          // se reanuda al volver (drawHero / visibilitychange)
+    if (hero.i >= HERO_MOVES.length) {
+        heroReset(0);                     // tablero limpio y vuelta a empezar
+        heroFrame();
+        hero.timer = setTimeout(heroTick, HERO_STEP_MS * 1.6);
+        return;
+    }
+    heroPlay(hero.i++, true);
+    if (!hero.raf) hero.raf = requestAnimationFrame(heroFrame);
+    hero.timer = setTimeout(heroTick, hero.i >= HERO_MOVES.length ? HERO_STEP_MS * 3.5 : HERO_STEP_MS);
+}
+
+function drawHero() {
+    const c = $('heroBoard');
+    if (!c || !c.offsetWidth) return;
+    hero.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    c.width = hero.px * hero.dpr;
+    c.height = hero.px * hero.dpr;
+    clearTimeout(hero.timer);
+    hero.timer = 0;
+    if (reduceMotion) {
+        heroReset(HERO_MOVES.length);
+        heroFrame();
+        return;
+    }
+    if (!hero.i) heroReset(HERO_START);
+    heroFrame();
+    hero.timer = setTimeout(heroTick, HERO_STEP_MS);
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !hero.timer && !reduceMotion && heroVisible()) hero.timer = setTimeout(heroTick, HERO_STEP_MS);
+});
 
 /* =========================================================== aprender ===== */
 
@@ -2576,12 +2749,14 @@ let learnPx = 640;
 let learnDpr = 1;
 let flashTimer = null;
 let learnCaptureFx = null;
+let learnPlaceFx = null;
 let learnScoreFx = null;
 let learnFxRaf = 0;
 
 /** Cancela las animaciones pendientes del tablero del tutorial. */
 function resetLearnFx() {
     learnCaptureFx = null;
+    learnPlaceFx = null;
     learnScoreFx = null;
     if (learnFxRaf) { cancelAnimationFrame(learnFxRaf); learnFxRaf = 0; }
 }
@@ -2623,6 +2798,11 @@ function ensureLearnFxLoop() {
         learnFxRaf = 0;
         const now = performance.now();
         let active = false;
+
+        if (learnPlaceFx) {
+            if (now - learnPlaceFx.start < PLACE_RIPPLE_MS) active = true;
+            else learnPlaceFx = null;
+        }
 
         if (learnCaptureFx) {
             const end = learnCaptureFx.items.reduce((m, it) => Math.max(m, it.delay), 0) + 560;
@@ -2740,6 +2920,7 @@ function applyLearnMove(color, p, res) {
     ls.board = res.board;
     ls.last = p;
     if (res.captured) Sound.capture(res.captured); else Sound.stone();
+    if (!reduceMotion) { learnPlaceFx = { x: p.x, y: p.y, start: performance.now() }; ensureLearnFxLoop(); }
     if (gone.length) startLearnCaptureFx(gone);
 }
 
@@ -2865,6 +3046,7 @@ function drawLearn() {
         ghostColor: color || 'B',
         marks: learnMarks(),
         fx: {
+            place: learnPlaceFx ? { x: learnPlaceFx.x, y: learnPlaceFx.y, elapsed: now - learnPlaceFx.start } : null,
             captures: learnCaptureFx ? { items: learnCaptureFx.items, elapsed: now - learnCaptureFx.start } : null,
             score: learnScoreFx ? {
                 points: learnScoreFx.points,
