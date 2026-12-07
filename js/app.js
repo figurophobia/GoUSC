@@ -827,7 +827,9 @@ async function showGoogleButton(link) {
             } });
         if (link) target.prepend(document.createTextNode('Vincular cuenta de Google'));
     } catch (error) {
-        target.textContent = error.message;
+        target.textContent = error.status === 404
+            ? 'El acceso con Google no está disponible en esta dirección. Falta conectar la web con el servidor de GoUSC.'
+            : error.message;
     }
 }
 
