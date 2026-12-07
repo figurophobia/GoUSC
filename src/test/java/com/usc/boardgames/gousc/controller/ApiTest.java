@@ -367,7 +367,17 @@ class ApiTest {
                 .andExpect(jsonPath("$.content[*].status", everyItem(is("ACTIVE"))))
                 .andExpect(jsonPath("$.content[*].mode", everyItem(is("RANKED"))))
                 .andExpect(jsonPath("$.content[*].id", hasItem(active.id().intValue())))
-                .andExpect(jsonPath("$.page.size").value(1000));
+                // el tamaño de página tiene tope: pedir 1000 devuelve como mucho 100
+                .andExpect(jsonPath("$.page.size").value(100))
+                // el listado es un resumen: sin tablero, sin historial y sin emails
+                .andExpect(jsonPath("$.content[0].boardState").doesNotExist())
+                .andExpect(jsonPath("$.content[0].moveHistory").doesNotExist())
+                .andExpect(jsonPath("$.content[0].blackPlayer.username").exists())
+                .andExpect(jsonPath("$.content[0].blackPlayer.email").doesNotExist());
+        // al abrir una partida sí llega todo
+        mvc.perform(get("/games/{id}", active.id()).with(as(black)))
+                .andExpect(jsonPath("$.boardState").exists())
+                .andExpect(jsonPath("$.moveHistory").exists());
         mvc.perform(get("/games").param("size", "1").with(as(newUser())))
                 .andExpect(jsonPath("$.content.length()").value(1));
     }

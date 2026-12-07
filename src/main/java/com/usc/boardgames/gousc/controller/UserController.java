@@ -12,8 +12,6 @@ import com.usc.boardgames.gousc.service.UserService;
 import com.usc.boardgames.gousc.utils.patch.JsonPatchOperation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,14 +35,7 @@ public class UserController {
             @RequestParam(value = "size", required = false, defaultValue = "10") int pagesize,
             @RequestParam(value = "sort", required = false, defaultValue = "") List<String> sort
     ) {
-        return ResponseEntity.ok(users.get(
-                PageRequest.of(page, pagesize,
-                        Sort.by(sort.stream()
-                                .map(key -> key.startsWith("-")
-                                        ? Sort.Order.desc(key.substring(1))
-                                        : Sort.Order.asc(key))
-                                .toList()))
-        ));
+        return ResponseEntity.ok(users.get(Paging.of(page, pagesize, sort)));
     }
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)

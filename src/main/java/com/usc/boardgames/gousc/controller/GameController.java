@@ -22,8 +22,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.usc.boardgames.gousc.service.MessageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -69,8 +67,12 @@ public class GameController {
         return events.subscribe(id);
     }
 
+    /**
+     * Listado del lobby: vista resumida, sin el tablero ni el historial de jugadas de cada
+     * partida (se piden con GET /games/{id} al abrirla). Como mucho 100 partidas por página.
+     */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    @JsonView(Views.Public.class)
+    @JsonView(Views.Summary.class)
     public ResponseEntity<Page<Game>> get(
             @RequestParam(value = "status", required = false) GameStatus status,
             @RequestParam(value = "mode", required = false) GameMode mode,
@@ -78,14 +80,7 @@ public class GameController {
             @RequestParam(value = "size", required = false, defaultValue = "20") int pagesize,
             @RequestParam(value = "sort", required = false, defaultValue = "-createdAt") List<String> sort
     ) {
-        return ResponseEntity.ok(games.list(status, mode,
-                PageRequest.of(page, pagesize,
-                        Sort.by(sort.stream()
-                                .map(key -> key.startsWith("-")
-                                        ? Sort.Order.desc(key.substring(1))
-                                        : Sort.Order.asc(key))
-                                .toList()))
-        ));
+        return ResponseEntity.ok(games.list(status, mode, Paging.of(page, pagesize, sort)));
     }
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)

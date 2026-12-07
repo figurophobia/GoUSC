@@ -5,6 +5,8 @@ import com.usc.boardgames.gousc.model.entity.GameMode;
 import com.usc.boardgames.gousc.model.entity.GameStatus;
 import com.usc.boardgames.gousc.model.entity.StoneColor;
 
+import com.fasterxml.jackson.annotation.JsonView;
+
 import java.time.LocalDateTime;
 
 public record Game(
@@ -19,8 +21,9 @@ public record Game(
         User reservedFor,
         Long rematchOf,
         Long rematchId,
-        String boardState,
-        String moveHistory,
+        // pesan bastante en un 19×19: el listado del lobby (vista Summary) no los incluye
+        @JsonView(Views.Public.class) String boardState,
+        @JsonView(Views.Public.class) String moveHistory,
         StoneColor currentTurn,
         Integer consecutivePasses,
         Integer capturesBlack,
