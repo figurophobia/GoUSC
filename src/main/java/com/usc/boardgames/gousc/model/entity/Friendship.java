@@ -8,6 +8,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -20,7 +21,10 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "friendships", uniqueConstraints = @UniqueConstraint(columnNames = {"requester_id", "addressee_id"}))
+// La restricción única ya indexa por requester_id; las solicitudes recibidas buscan por addressee_id
+@Table(name = "friendships",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"requester_id", "addressee_id"}),
+        indexes = @Index(name = "idx_friendships_addressee", columnList = "addressee_id"))
 @Getter
 @Setter
 @Accessors(chain = true)

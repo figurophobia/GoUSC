@@ -6,6 +6,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -19,7 +20,11 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "messages")
+// Índices: chat de una partida y conversación privada entre dos usuarios, ambos paginados por id
+@Table(name = "messages", indexes = {
+        @Index(name = "idx_messages_game", columnList = "game_id, id"),
+        @Index(name = "idx_messages_private", columnList = "sender_id, recipient_id, id")
+})
 @Getter
 @Setter
 @Accessors(chain = true)

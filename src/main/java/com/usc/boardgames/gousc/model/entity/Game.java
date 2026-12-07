@@ -8,6 +8,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -19,7 +20,12 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "games")
+// Índices: partidas de cada jugador (perfil, emparejamiento) y lobby filtrado por estado y ordenado por fecha
+@Table(name = "games", indexes = {
+        @Index(name = "idx_games_black_player", columnList = "black_player_id"),
+        @Index(name = "idx_games_white_player", columnList = "white_player_id"),
+        @Index(name = "idx_games_status_created", columnList = "status, created_at")
+})
 @Getter
 @Setter
 @Accessors(chain = true)
@@ -107,7 +113,7 @@ public class Game {
     @Column
     private Integer eloChangeWhite;
 
-    @Column(nullable = false)
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
     @Column
