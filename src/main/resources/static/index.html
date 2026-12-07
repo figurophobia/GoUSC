@@ -10,8 +10,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..800&family=Unbounded:wght@500..900&display=swap" rel="stylesheet">
-    <!-- Solo los kanji del logo y la portada: Unbounded no tiene caracteres japoneses -->
-    <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&text=%E5%9B%B2%E7%A2%81%E8%AB%BA&display=swap" rel="stylesheet">
+    <!-- Solo los kanji del logo, la portada y los sellos de fin de partida: Unbounded no tiene caracteres japoneses -->
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&text=%E5%9B%B2%E7%A2%81%E8%AB%BA%E5%8B%9D%E8%B2%A0&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
     <script>
         /* aplica el tema guardado antes de pintar (evita el parpadeo) */
@@ -52,6 +52,7 @@
         <!-- =========================================================== ACCESO -->
         <section id="loginSection" class="auth">
             <div class="authArt">
+                <canvas id="inkCanvas" aria-hidden="true"></canvas>
                 <div class="authArtInner">
                     <canvas id="heroBoard" width="420" height="420" aria-hidden="true"></canvas>
                     <blockquote class="authQuote">

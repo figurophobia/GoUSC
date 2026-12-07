@@ -27,6 +27,10 @@
     --seal-hover: #d6574b;
     --seal-ink: #fff7ef;
     --gold: #d9a646;
+
+    --washi-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .36 0 0 0 0 .24 0 0 0 .9 -.36'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+    --washi-panel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .36 0 0 0 0 .24 0 0 0 .5 -.21'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+    --washi-fibers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='turbulence' baseFrequency='.006 .045' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55 0 0 0 0 .45 0 0 0 0 .3 0 0 0 -14 .42'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
 }
 
 :root,
@@ -61,6 +65,7 @@
 
     --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .25);
     --shadow-lg: 0 24px 60px rgba(0, 0, 0, .45);
+    --washi-opacity: .5;
 }
 
 :root[data-theme="light"] {
@@ -92,6 +97,7 @@
 
     --shadow: 0 1px 2px rgba(60, 40, 15, .12), 0 8px 24px rgba(60, 40, 15, .12);
     --shadow-lg: 0 24px 60px rgba(60, 40, 15, .24);
+    --washi-opacity: .9;
 }
 
 /* -------------------------------------------------------------- 2. Base -- */
@@ -115,6 +121,18 @@ body {
     background-attachment: fixed, fixed, scroll, scroll;
     -webkit-font-smoothing: antialiased;
     transition: background-color .25s var(--ease), color .25s var(--ease);
+}
+
+/* Papel washi: grano fino y fibras largas, generados una vez por el navegador (sin animación) */
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;            /* detrás del contenido: el tablero y los textos quedan limpios */
+    pointer-events: none;
+    background-image: var(--washi-fibers), var(--washi-grain);
+    background-size: 420px 420px, 180px 180px;
+    opacity: var(--washi-opacity);
 }
 
 [hidden] { display: none !important; }
@@ -445,6 +463,17 @@ input:focus {
     opacity: .035;
     pointer-events: none;
 }
+/* Tinta sumi-e animada (WebGL) detrás del tablero; si no hay WebGL no se muestra */
+#inkCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.2s var(--ease);
+}
+#inkCanvas.ready { opacity: 1; }
 .authArtInner {
     position: relative;
     z-index: 1;
@@ -1607,6 +1636,112 @@ input:focus {
     .eloBig { align-items: flex-start; }
     .viewTitle { font-size: 25px; }
     .table th, .table td { padding: 9px 10px; }
+}
+
+/* ------------------------------------------- sello de fin de partida (hanko) -- */
+.hankoStage {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 18px;
+    background: radial-gradient(60% 60% at 50% 50%, rgba(12, 10, 8, .35), rgba(12, 10, 8, .62));
+    backdrop-filter: blur(2px);
+    cursor: pointer;
+    animation: hankoFade .3s var(--ease) both;
+}
+.hankoStage.leaving { animation: hankoOut .38s var(--ease) forwards; }
+@keyframes hankoFade { from { opacity: 0; } }
+@keyframes hankoOut { to { opacity: 0; transform: scale(.98); } }
+
+/* tarjeta de papel (shikishi): siempre papel claro, sea cual sea el tema */
+.hankoPaper {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    width: 300px;
+    padding: 34px 28px 26px;
+    border-radius: 6px;
+    color: #2a241d;
+    background: var(--washi-panel), linear-gradient(170deg, #fbf6ec, #efe5d3);
+    background-size: 180px 180px, auto;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 30px 70px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .25);
+    transform: rotate(-1.5deg);
+    animation: paperIn .45s var(--ease) both, paperHit .32s .84s ease-out;
+}
+.hankoStage.win::before {
+    /* aura cálida detrás de la tarjeta de victoria */
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 620px;
+    height: 620px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(217, 110, 60, .42), transparent);
+    pointer-events: none;
+    animation: hankoGlow 2.4s 1s ease-in-out infinite;
+}
+@keyframes paperIn { from { opacity: 0; transform: translateY(24px) rotate(-4deg) scale(.96); } }
+@keyframes paperHit {
+    0% { transform: rotate(-1.5deg); }
+    30% { transform: rotate(-1.2deg) translateY(4px) scale(.985); }
+    100% { transform: rotate(-1.5deg); }
+}
+@keyframes hankoGlow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+.hankoInk { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.hankoSeal {
+    position: relative;
+    width: 172px;
+    height: 172px;
+    color: #b8342a;
+    transform: rotate(-7deg);
+    mix-blend-mode: multiply;      /* la tinta se funde con el papel */
+    animation: stampDown .34s .5s cubic-bezier(.55, 0, .9, .35) both, stampSettle .22s .84s ease-out;
+}
+.hankoStage.lose .hankoSeal { color: #221e1a; }
+@keyframes stampDown {
+    from {
+        opacity: 0;
+        transform: translate(26px, -46px) scale(2.3) rotate(-20deg);
+        filter: blur(3px) drop-shadow(0 40px 24px rgba(0, 0, 0, .35));
+    }
+    55% { opacity: 1; }
+    to { transform: rotate(-7deg); filter: none; }
+}
+@keyframes stampSettle {
+    40% { transform: rotate(-7deg) scale(.975); }
+    to { transform: rotate(-7deg); }
+}
+
+.hankoCaption {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    text-align: center;
+    animation: hankoFade .4s 1.05s var(--ease) both;
+}
+.hankoCaption b {
+    font: 800 22px/1.1 var(--font-display);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+.hankoStage.win .hankoCaption b { color: #a52f26; }
+.hankoCaption span { font-size: 14px; color: #6a6054; }
+.hankoCaption em { font-style: normal; font-weight: 700; font-size: 14px; }
+.hankoCaption em.up { color: #3f7516; }
+.hankoCaption em.down { color: #a52f26; }
+.hankoHint {
+    font-size: 12.5px;
+    color: rgba(255, 248, 235, .7);
+    animation: hankoFade .4s 1.6s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

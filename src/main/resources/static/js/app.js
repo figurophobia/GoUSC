@@ -295,6 +295,39 @@ const Sound = {
         for (let i = 0; i < Math.min(count, 5); i++) this.stone(0.12 + i * 0.055, 0.4);
     },
 
+    /** Golpe sordo de un sello sobre papel: grave corto y un roce apagado. */
+    stamp() {
+        if (!prefs.sound) return;
+        const ctx = this.ensure();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(150, t);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.55, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+
+        const len = 0.12;
+        const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 4);
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        const low = ctx.createBiquadFilter();
+        low.type = 'lowpass';
+        low.frequency.value = 700;
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.5, t);
+        g2.gain.exponentialRampToValueAtTime(0.001, t + len);
+        noise.connect(low).connect(g2).connect(ctx.destination);
+        noise.start(t);
+    },
+
     /** Tic seco y suave: se usa al contar el territorio de una partida terminada. */
     tick(delay = 0, volume = 1) {
         if (!prefs.sound) return;
@@ -751,7 +784,7 @@ $('themeToggle').addEventListener('click', () => {
     store.set('gousc_theme', prefs.theme);
     applyTheme();
     // El botón de Google se dibuja con el tema actual: se vuelve a pintar
-    if (!state.user) showGoogleButton(false);
+    if (!state.user) { showGoogleButton(false); Ink.redraw(); }
     else if (state.view === 'profileView') showGoogleButton(true);
 });
 
@@ -1038,6 +1071,7 @@ function switchView(viewId) {
         state.game = null;
         resetBoardFx();
         updateTurnTitle();
+        closeHanko(true);
         document.title = BASE_TITLE;
     }
     if (viewId !== 'gameView') window.scrollTo({ top: 0 });
@@ -1881,6 +1915,7 @@ function applyGame(g) {
             toast('success', `${g.whitePlayer ? g.whitePlayer.username : 'Tu rival'} se ha unido. Empiezan negras.`, '¡Rival encontrado!');
         }
         if (prev.status === 'ACTIVE' && (g.status === 'FINISHED' || g.status === 'ABANDONED')) {
+            if (mine && g.winner) hankoPending = true;
             const won = g.winner && state.user && g.winner.id === state.user.id;
             Sound.chime(!!won || !mine);
             if (g.winner) {
@@ -1921,6 +1956,14 @@ function applyGame(g) {
         $('countOverlay').hidden = true;
     }
 
+    // --- sello de victoria o derrota, cuando termina el recuento
+    if (hankoPending) {
+        hankoPending = false;
+        const wait = scoreFx && !scoreFx.static ? scoreFx.total + 350 : 450;
+        const id = String(g.id);
+        setTimeout(() => { if (state.gameId === id && state.game) showHanko(state.game, mine); }, wait);
+    }
+
     // --- chat: el backend solo admite mensajes de jugadores en partidas activas
     const chatOk = !!mine && g.status === 'ACTIVE';
     $('gameMsgInput').disabled = !chatOk;
@@ -1931,6 +1974,141 @@ function applyGame(g) {
     $('boardFrame').classList.toggle('readonly', !canPlay());
     updateTurnTitle();
     drawBoard();
+}
+
+/* ------------------------------------------------ sello de fin de partida --- */
+
+let hankoPending = false;
+let hankoSeed = 1;
+
+/**
+ * Al terminar tu partida, un sello (hanko) cae sobre una tarjeta de papel:
+ * 勝 en bermellón si ganas y 負 en tinta negra si pierdes. El sello sale gastado,
+ * con la tinta desigual, y salpica unas gotas al golpear. Se cierra solo, con un clic o con Esc.
+ */
+function showHanko(g, mine) {
+    closeHanko(true);
+    const won = !!g.winner && !!state.user && g.winner.id === state.user.id;
+    const delta = g.mode === 'RANKED' && mine ? (mine === 'BLACK' ? g.eloChangeBlack : g.eloChangeWhite) : null;
+    let reason;
+    if (g.status === 'ABANDONED') reason = won ? 'Tu rival ha abandonado' : 'Has abandonado la partida';
+    else if (g.finalScoreBlack != null) reason = `por ${Math.abs(g.finalScoreWhite - g.finalScoreBlack)} puntos`;
+    else reason = '';
+    const elo = delta != null ? `<em class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)} ELO</em>` : '';
+    const s1 = hankoSeed++, s2 = hankoSeed++;
+
+    const stage = document.createElement('div');
+    stage.className = `hankoStage ${won ? 'win' : 'lose'}`;
+    stage.setAttribute('role', 'dialog');
+    stage.setAttribute('aria-label', won ? 'Victoria' : 'Derrota');
+    stage.innerHTML = `
+        <div class="hankoPaper">
+            <canvas class="hankoInk" aria-hidden="true"></canvas>
+            <svg class="hankoSeal" viewBox="0 0 200 200" aria-hidden="true">
+                <defs>
+                    <filter id="hankoWorn${s1}" x="-8%" y="-8%" width="116%" height="116%">
+                        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="${s1 * 7}" result="warp"/>
+                        <feDisplacementMap in="SourceGraphic" in2="warp" scale="7" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+                        <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="4" seed="${s2 * 13}" result="blot"/>
+                        <feColorMatrix in="blot" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -11 7.9" result="voids"/>
+                        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="${s1 * 3}" result="grain"/>
+                        <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3 2.9" result="tooth"/>
+                        <feComposite in="voids" in2="tooth" operator="arithmetic" k1="1" result="mask"/>
+                        <feComposite in="rough" in2="mask" operator="in"/>
+                    </filter>
+                </defs>
+                <g filter="url(#hankoWorn${s1})">
+                    <rect x="14" y="14" width="172" height="172" rx="20" fill="currentColor"/>
+                    <rect x="27" y="27" width="146" height="146" rx="11" fill="none" stroke="#f6eddd" stroke-width="3.5"/>
+                    <text x="100" y="101" text-anchor="middle" dominant-baseline="central" font-size="118"
+                          font-family="'Shippori Mincho', 'Noto Serif JP', serif" font-weight="800" fill="#f6eddd">${won ? '勝' : '負'}</text>
+                </g>
+            </svg>
+            <div class="hankoCaption">
+                <b>${won ? 'Victoria' : 'Derrota'}</b>
+                <span>${esc(reason)}</span>
+                ${elo}
+            </div>
+        </div>
+        <span class="hankoHint">Pulsa para ver el tablero</span>`;
+    document.body.appendChild(stage);
+    stage.addEventListener('click', () => closeHanko());
+    hankoState.stage = stage;
+    hankoState.timer = setTimeout(() => closeHanko(), 6500);
+
+    // el golpe: sonido, salpicadura de tinta y un temblor de la tarjeta
+    const impact = reduceMotion ? 0 : 840;
+    hankoState.impact = setTimeout(() => {
+        Sound.stamp();
+        if (!reduceMotion) splashInk(stage.querySelector('.hankoInk'), won);
+    }, impact);
+}
+
+const hankoState = { stage: null, timer: 0, impact: 0 };
+
+function closeHanko(now) {
+    clearTimeout(hankoState.timer);
+    clearTimeout(hankoState.impact);
+    const st = hankoState.stage;
+    hankoState.stage = null;
+    if (!st) return;
+    if (now || reduceMotion) { st.remove(); return; }
+    st.classList.add('leaving');
+    setTimeout(() => st.remove(), 380);
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && hankoState.stage) closeHanko(); });
+
+/** Gotas de tinta que salen del borde del sello y se quedan en el papel. */
+function splashInk(canvas, won) {
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const seal = canvas.parentElement.querySelector('.hankoSeal').getBoundingClientRect();
+    const box = canvas.getBoundingClientRect();
+    const cx = seal.left - box.left + seal.width / 2;
+    const cy = seal.top - box.top + seal.height / 2;
+    const half = seal.width * 0.43;
+    const color = won ? '184, 52, 42' : '34, 30, 26';
+    const drops = Array.from({ length: won ? 30 : 20 }, () => {
+        let ang = Math.random() * Math.PI * 2;
+        if (Math.sin(ang) > 0.2) ang = -ang;     // nunca hacia abajo: debajo está el rótulo
+        // salen del contorno cuadrado del sello
+        const k = half / Math.max(Math.abs(Math.cos(ang)), Math.abs(Math.sin(ang)));
+        const big = Math.random() < 0.18;
+        return {
+            ang, start: k * (0.92 + Math.random() * 0.1),
+            dist: (big ? 6 : 10) + Math.random() * (big ? 18 : 46),
+            r: big ? 2.6 + Math.random() * 2.8 : 0.7 + Math.random() * 1.8,
+            stretch: 1 + Math.random() * 1.6,
+            a: 0.55 + Math.random() * 0.4
+        };
+    });
+    const t0 = performance.now();
+    const step = now => {
+        const t = Math.min(1, (now - t0) / 220);
+        const e = 1 - Math.pow(1 - t, 3);
+        ctx.clearRect(0, 0, w, h);
+        for (const d of drops) {
+            const rr = d.start + d.dist * e;
+            const x = cx + Math.cos(d.ang) * rr, y = cy + Math.sin(d.ang) * rr;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(d.ang);
+            ctx.beginPath();
+            // en vuelo la gota se estira; al posarse queda casi redonda
+            ctx.ellipse(0, 0, d.r * (1 + (d.stretch - 1) * (1 - e * 0.7)), d.r, 0, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${color}, ${d.a})`;
+            ctx.fill();
+            ctx.restore();
+        }
+        if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
 }
 
 /* ------------------------------------------------------- aviso de turno --- */
@@ -2441,16 +2619,150 @@ function drawHero() {
     if (reduceMotion) {
         heroReset(HERO_MOVES.length);
         heroFrame();
+        Ink.start();
         return;
     }
     if (!hero.i) heroReset(HERO_START);
     heroFrame();
     hero.timer = setTimeout(heroTick, HERO_STEP_MS);
+    Ink.start();
 }
 
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !hero.timer && !reduceMotion && heroVisible()) hero.timer = setTimeout(heroTick, HERO_STEP_MS);
+    if (!document.hidden && heroVisible()) Ink.start();
 });
+
+/* ======================================================== tinta sumi-e ===== */
+
+/**
+ * Fondo de la portada: tinta que se difunde muy despacio, como en papel de arroz.
+ * Shader de fragmentos con ruido fBm deformado sobre sí mismo (domain warping).
+ * Se pinta a media resolución y a 30 fps, y solo mientras se ve la portada.
+ */
+const Ink = (() => {
+    const VERT = `attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+    const FRAG = `
+precision mediump float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec3 uInk;
+uniform vec3 uRed;
+uniform float uInkA;
+uniform float uRedA;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 5; i++) { v += a * noise(p); p = r * p * 2.02; a *= 0.5; }
+    return v;
+}
+void main() {
+    vec2 uv = gl_FragCoord.xy / uRes;
+    vec2 p = vec2(uv.x * uRes.x / uRes.y, uv.y) * 2.4;
+    float t = uTime * 0.035;
+    vec2 q = vec2(fbm(p + vec2(0.0, t)), fbm(p + vec2(5.2, 1.3) - t * 0.8));
+    vec2 r = vec2(fbm(p + 3.6 * q + vec2(1.7, 9.2) + t * 1.2), fbm(p + 3.6 * q + vec2(8.3, 2.8) - t));
+    float f = fbm(p + 3.2 * r);
+
+    // la tinta se acumula hacia los bordes y deja libre el centro (el tablero)
+    float edge = smoothstep(0.18, 0.62, length((uv - 0.5) * vec2(1.15, 1.0)));
+    float body = smoothstep(0.55, 0.80, f) * edge;
+    // borde más oscuro de la mancha: la tinta se seca antes en el contorno
+    float rim = (smoothstep(0.47, 0.52, f) - smoothstep(0.52, 0.62, f)) * edge;
+    float ink = clamp(body * 0.75 + rim * 0.55, 0.0, 1.0);
+
+    // gotas sueltas de tinta roja de sello
+    float g = fbm(p * 0.9 + 2.5 * r + vec2(12.3, 4.1));
+    float red = smoothstep(0.62, 0.78, g) * smoothstep(0.25, 0.7, length(uv - vec2(0.5, 0.55)));
+
+    float aInk = ink * uInkA;
+    float aRed = red * uRedA * (1.0 - ink * 0.6);
+    float a = aInk + aRed * (1.0 - aInk);
+    vec3 col = (uInk * aInk + uRed * aRed * (1.0 - aInk));
+    gl_FragColor = vec4(col, a);
+}`;
+    let gl = null, prog = null, loc = {}, canvas = null, raf = 0, last = 0, t0 = 0, tried = false;
+
+    function setup() {
+        tried = true;
+        canvas = $('inkCanvas');
+        if (!canvas) return false;
+        gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
+        if (!gl) return false;
+        const sh = (type, src) => {
+            const o = gl.createShader(type);
+            gl.shaderSource(o, src);
+            gl.compileShader(o);
+            if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+            return o;
+        };
+        try {
+            prog = gl.createProgram();
+            gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
+            gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+        } catch (e) {
+            console.warn('Tinta desactivada:', e.message);
+            gl = null;
+            return false;
+        }
+        gl.useProgram(prog);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        const at = gl.getAttribLocation(prog, 'p');
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+        for (const n of ['uRes', 'uTime', 'uInk', 'uRed', 'uInkA', 'uRedA']) loc[n] = gl.getUniformLocation(prog, n);
+        t0 = performance.now() - 40000 * Math.random();   // cada visita empieza en otra forma
+        return true;
+    }
+
+    function frame(now) {
+        raf = 0;
+        if (!gl || !heroVisible()) return;
+        if (now - last >= 33) {
+            last = now;
+            const scale = 0.5;
+            const w = Math.max(1, Math.round(canvas.clientWidth * scale));
+            const h = Math.max(1, Math.round(canvas.clientHeight * scale));
+            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+            gl.viewport(0, 0, w, h);
+            const light = document.documentElement.dataset.theme === 'light';
+            gl.uniform2f(loc.uRes, w, h);
+            gl.uniform1f(loc.uTime, reduceMotion ? 12 : (now - t0) / 1000);
+            // en claro, tinta negra sobre papel; en oscuro, tinta dorada pálida sobre laca negra
+            gl.uniform3fv(loc.uInk, light ? [0.10, 0.08, 0.06] : [0.86, 0.74, 0.55]);
+            gl.uniform3fv(loc.uRed, light ? [0.70, 0.20, 0.16] : [0.80, 0.27, 0.22]);
+            gl.uniform1f(loc.uInkA, light ? 0.2 : 0.09);
+            gl.uniform1f(loc.uRedA, light ? 0.22 : 0.3);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            canvas.classList.add('ready');
+            if (reduceMotion) return;    // una sola imagen fija
+        }
+        raf = requestAnimationFrame(frame);
+    }
+
+    return {
+        start() {
+            if (!tried && !setup()) return;
+            if (!gl || raf) return;
+            raf = requestAnimationFrame(frame);
+        },
+        redraw() { last = 0; this.start(); }
+    };
+})();
 
 /* =========================================================== aprender ===== */
 
