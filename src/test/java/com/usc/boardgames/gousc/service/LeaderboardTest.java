@@ -42,7 +42,7 @@ class LeaderboardTest {
 
     private User newUser() throws Exception {
         String name = "lb_" + UUID.randomUUID().toString().substring(0, 8);
-        return users.create(new User(null, name, "secret", null, null, null, null, null));
+        return users.create(new User(null, name, "secret", null, null, null, null, null, null));
     }
 
     private User reload(User u) throws Exception {

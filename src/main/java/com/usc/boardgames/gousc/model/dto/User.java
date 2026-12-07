@@ -15,7 +15,9 @@ public record User(
         @JsonView(Views.Public.class) Integer elo,
         @JsonView(Views.Public.class) Integer wins,
         @JsonView(Views.Public.class) Integer losses,
-        @JsonView(Views.Public.class) LocalDateTime createdAt
+        @JsonView(Views.Public.class) LocalDateTime createdAt,
+        /** Solo lectura: indica si la cuenta tiene Google vinculado. */
+        @JsonView(Views.Public.class) Boolean googleLinked
 ) {
     public static User from(com.usc.boardgames.gousc.model.entity.User user) {
         return new User(
@@ -26,7 +28,8 @@ public record User(
                 user.getElo(),
                 user.getWins(),
                 user.getLosses(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.getGoogleSubject() != null
         );
     }
 }

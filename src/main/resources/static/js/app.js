@@ -712,6 +712,9 @@ $('themeToggle').addEventListener('click', () => {
     prefs.theme = prefs.theme === 'light' ? 'dark' : 'light';
     store.set('gousc_theme', prefs.theme);
     applyTheme();
+    // El botón de Google se dibuja con el tema actual: se vuelve a pintar
+    if (!state.user) showGoogleButton(false);
+    else if (state.view === 'profileView') showGoogleButton(true);
 });
 
 $('soundToggle').addEventListener('click', () => {
@@ -748,8 +751,8 @@ function setAuth(user) {
         refreshMe();
     } else {
         stopGameEvents();
-        googleCredential = null;
-        $('googleSignup').hidden = true;
+        resetGoogleSignup();
+        showAuthScreen('login', false);
         store.del('gousc_user');
         accessToken = null;
         state.gameId = null;
@@ -803,11 +806,21 @@ function loadGoogleScript() {
 }
 
 async function showGoogleButton(link) {
+    const box = link ? $('googleLinkBox') : null;
     const target = $(link ? 'googleLink' : 'googleLogin');
     target.replaceChildren();
     try {
         const setup = await apiFetch('/auth/google');
+        if (box) box.hidden = !setup;
         if (!setup) return;
+        if (link && state.user && state.user.googleLinked) {
+            showGoogleLinked();
+            return;
+        }
+        if (link) {
+            $('googleLinkStatus').textContent = 'Vincúlala para entrar con un solo clic.';
+            $('googleLinkStatus').classList.remove('linked');
+        }
         await loadGoogleScript();
         if (link ? !state.user || state.view !== 'profileView' : !!state.user) return;
         const accounts = window.google.accounts.id;
@@ -820,11 +833,27 @@ async function showGoogleButton(link) {
                 }
             }
         });
-        accounts.renderButton(target, { theme: 'outline', text: link ? 'continue_with' : 'signin_with' });
-        if (link) target.prepend(document.createTextNode('Vincular cuenta de Google'));
+        accounts.renderButton(target, {
+            theme: prefs.theme === 'light' ? 'outline' : 'filled_black',
+            size: 'large',
+            text: 'continue_with',
+            locale: 'es',
+            width: link ? undefined : Math.min(360, target.clientWidth || $('authTitle').clientWidth || 320),
+            click_listener: () => {
+                if (!link) $('googleStatus').textContent = 'Elige tu cuenta en la ventana de Google. Si no aparece, permite las ventanas emergentes para este sitio y vuelve a pulsar el botón.';
+            }
+        });
     } catch (error) {
-        target.textContent = error.message;
+        target.textContent = error.status === 404
+            ? 'El acceso con Google no está disponible en esta dirección. Falta conectar la web con el servidor de GoUSC.'
+            : error.message;
     }
+}
+
+function showGoogleLinked() {
+    $('googleLink').replaceChildren();
+    $('googleLinkStatus').innerHTML = `${icon('check')} Vinculada: puedes entrar con Google.`;
+    $('googleLinkStatus').classList.add('linked');
 }
 
 async function handleGoogleCredential(credential, link, username) {
@@ -832,45 +861,88 @@ async function handleGoogleCredential(credential, link, username) {
     try {
         if (link) {
             await apiFetch('/auth/google/link', options);
-            $('googleLink').textContent = 'Cuenta de Google vinculada';
+            state.user = { ...state.user, googleLinked: true };
+            saveUser();
+            showGoogleLinked();
+            toast('success', 'Ya puedes iniciar sesión con tu cuenta de Google.', 'Google vinculado');
         } else {
             const response = await fetch(API_BASE + '/auth/google', {
                 ...options, headers: { 'Content-Type': 'application/json' }
             });
             if (response.status === 409 && username == null) {
                 googleCredential = credential;
-                $('googleSignup').hidden = false;
+                $('authChoices').hidden = true;
+                $('googleProfile').hidden = false;
                 $('googleUsername').focus();
                 return;
             }
             const user = await useLoginResponse(response);
-            googleCredential = null;
-            $('googleSignup').hidden = true;
+            resetGoogleSignup();
             $('loginError').textContent = '';
             setAuth(user);
         }
     } catch (error) {
         if (link) toast('error', error.message, 'No se pudo vincular Google');
-        else $('loginError').textContent = error.message;
-        if (error.status === 401) {
-            googleCredential = null;
-            $('googleSignup').hidden = true;
-            showGoogleButton(link);
+        else if (error.status === 401) {
+            resetGoogleSignup();
+            $('googleStatus').textContent = 'La identificación ha caducado. Vuelve a entrar con Google.';
+        } else if (googleCredential) {
+            $('googleSignupError').textContent = error.status === 409 ? 'Ese nombre ya está en uso. Elige otro.' : error.message;
+        } else {
+            $('googleStatus').textContent = error.message;
         }
+        if (error.status === 401) showGoogleButton(link);
     }
 }
 
-$('googleSignup').addEventListener('submit', event => {
-    event.preventDefault();
-    const username = $('googleUsername').value.trim();
-    if (googleCredential && username.length >= 3) handleGoogleCredential(googleCredential, false, username);
+function resetGoogleSignup() {
+    googleCredential = null;
+    $('googleSignup').reset();
+    $('googleProfile').hidden = true;
+    $('authChoices').hidden = false;
+    $('googleSignupError').textContent = '';
+    $('googleStatus').textContent = '';
+}
+
+$('cancelGoogleSignup').addEventListener('click', () => {
+    resetGoogleSignup();
+    showGoogleButton(false);
+    $('authTitle').focus();
 });
 
-document.querySelectorAll('.segBtn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.segBtn').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.tabPane').forEach(p => p.classList.toggle('active', p.id === btn.dataset.tab));
-    });
+$('googleSignup').addEventListener('submit', async event => {
+    event.preventDefault();
+    const username = $('googleUsername').value.trim();
+    if (username.length < 3) {
+        $('googleSignupError').textContent = 'Escribe al menos tres caracteres.';
+        return;
+    }
+    const button = event.submitter || $('googleSignup').querySelector('[type=submit]');
+    if (!googleCredential || button.disabled) return;
+    button.disabled = true;
+    $('cancelGoogleSignup').disabled = true;
+    try {
+        await handleGoogleCredential(googleCredential, false, username);
+    } finally {
+        button.disabled = false;
+        $('cancelGoogleSignup').disabled = false;
+    }
+});
+
+function showAuthScreen(screen, focus = true) {
+    $('loginTab').hidden = screen !== 'login';
+    $('signupMethods').hidden = screen !== 'signup';
+    $('registerTab').hidden = screen !== 'register';
+    $('googleMethod').hidden = screen === 'register';
+    $('signupLink').hidden = screen !== 'login';
+    $('loginLink').hidden = screen === 'login';
+    $('authTitle').textContent = screen === 'login' ? 'Iniciar sesión' : 'Crear cuenta';
+    $('googleStatus').textContent = '';
+    if (focus) $('authTitle').focus();
+}
+
+document.querySelectorAll('[data-auth-screen]').forEach(button => {
+    button.addEventListener('click', () => showAuthScreen(button.dataset.authScreen));
 });
 
 $('loginForm').addEventListener('submit', async (e) => {
@@ -1390,8 +1462,8 @@ function renderChatBox(box, msgs, keepScroll, showNames) {
 /* ============================================================= perfil ===== */
 
 async function loadProfile() {
-    showGoogleButton(true);
     await refreshMe();
+    showGoogleButton(true);
     renderProfile();
     fillEditFields();
     loadHistory(true);

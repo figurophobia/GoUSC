@@ -478,11 +478,42 @@ input:focus {
 .authQuote cite { font-style: normal; font-size: 13px; color: var(--text-3); }
 
 .authPanel {
+    min-width: 0;
     display: grid;
     place-items: center;
     padding: 40px 24px;
 }
 .authCard { width: min(100%, 380px); }
+#authChoices, #googleProfile {
+    width: min(100%, 424px);
+    padding: clamp(20px, 4vw, 32px);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+}
+.authCard h1 { margin: 18px 0 24px; font-size: 26px; line-height: 1.2; }
+.authCard .btnPrimary {
+    white-space: normal;
+    min-height: 48px;
+    background: #527d34;
+    color: #fff;
+    border-color: #527d34;
+    box-shadow: 0 3px 0 #344f22;
+}
+.authCard .btnPrimary:hover { background: #456b2c; }
+.authDivider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 24px 0 12px;
+    color: var(--text-3);
+}
+.authDivider::before, .authDivider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+#googleMethod:has(#googleLogin:empty), #googleStatus:empty { display: none; }
+#googleLogin:not(:empty) { display: block; padding: 0; }
+.authFooter { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; text-align: center; color: var(--text-2); }
+.authFooter button { background: transparent; border: 0; color: var(--text); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+#cancelGoogleSignup { margin-top: 12px; }
 .authTagline {
     margin: 16px 0 28px;
     color: var(--text-2);
@@ -1549,14 +1580,42 @@ input:focus {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.googleEntry:not(:empty), .matchmakingEntry {
+.matchmakingEntry {
     padding-block: .75rem;
 }
 
-.googleEntry:not(:empty), .replayControls:not([hidden]) {
+.replayControls:not([hidden]) {
     display: grid;
     gap: .5rem;
 }
+
+/* ------------------------------------------------- Acceso con Google -- */
+/* El iframe de Google es un documento claro: sin esto, sobre el tema oscuro
+   el navegador le pinta un fondo blanco opaco alrededor del botón. */
+.googleEntry iframe { color-scheme: normal; }
+.googleEntry { display: flex; justify-content: center; min-height: 0; }
+
+
+.googleLinkBox {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line-soft);
+}
+.googleLinkInfo { display: grid; gap: 3px; }
+.googleLinkTitle { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.googleLinkStatus { font-size: 13px; color: var(--text-3); }
+.googleLinkStatus.linked {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--good);
+}
+.googleLinkStatus .ic { width: 15px; height: 15px; }
 
 .matchmakingEntry, .replayControls {
     padding-inline: 1rem;

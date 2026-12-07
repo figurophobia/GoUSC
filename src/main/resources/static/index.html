@@ -61,19 +61,13 @@
             </div>
 
             <div class="authPanel">
-                <div class="authCard">
+                <div class="authCard" id="authChoices">
                     <div class="brand brandLg">
                         <span class="seal" aria-hidden="true">碁</span>
                         <span class="wordmark">Go<b>USC</b></span>
                     </div>
-                    <p class="authTagline">El juego más antiguo del mundo, ahora en la USC. Partidas rápidas, ranking ELO y tus amigos a un clic.</p>
-
-                    <div class="segmented" role="tablist">
-                        <button class="segBtn active" data-tab="loginTab" type="button" role="tab">Entrar</button>
-                        <button class="segBtn" data-tab="registerTab" type="button" role="tab">Crear cuenta</button>
-                    </div>
-
-                    <div id="loginTab" class="tabPane active">
+                    <h1 id="authTitle" tabindex="-1">Iniciar sesión</h1>
+                    <div id="loginTab">
                         <form id="loginForm" novalidate>
                             <label class="field">
                                 <span class="fieldLabel">Usuario</span>
@@ -86,16 +80,11 @@
                             <div id="loginError" class="formError" role="alert"></div>
                             <button type="submit" class="btn btnPrimary btnBlock btnLg">Entrar a jugar</button>
                         </form>
-                        <div id="googleLogin" class="googleEntry"></div>
-                        <form id="googleSignup" hidden>
-                            <label class="field" for="googleUsername">Nombre público</label>
-                            <input id="googleUsername" autocomplete="username" minlength="3" maxlength="50" required>
-                            <button class="btn btnPrimary" type="submit">Crear mi cuenta</button>
-                        </form>
-                        <p class="authHint">¿Solo quieres probar? Usa <code>ana</code> / <code>ana123</code>.</p>
                     </div>
-
-                    <div id="registerTab" class="tabPane">
+                    <div id="signupMethods" hidden>
+                        <button class="btn btnPrimary btnBlock btnLg" data-auth-screen="register" type="button">Continuar con usuario y contraseña</button>
+                    </div>
+                    <div id="registerTab" hidden>
                         <form id="registerForm" novalidate>
                             <label class="field">
                                 <span class="fieldLabel">Usuario</span>
@@ -113,6 +102,28 @@
                             <button type="submit" class="btn btnPrimary btnBlock btnLg">Crear cuenta</button>
                         </form>
                     </div>
+                    <div id="googleMethod">
+                        <div class="authDivider" aria-hidden="true">o</div>
+                        <div id="googleLogin" class="googleEntry"></div>
+                    </div>
+                    <p id="googleStatus" class="authHint" role="status"></p>
+                    <footer class="authFooter">
+                        <span id="signupLink">¿Primera partida? <button type="button" data-auth-screen="signup">Crear cuenta</button></span>
+                        <span id="loginLink" hidden>¿Ya tienes cuenta? <button type="button" data-auth-screen="login">Iniciar sesión</button></span>
+                    </footer>
+                </div>
+                <div class="authCard" id="googleProfile" hidden>
+                    <h1>Elige tu nombre de jugador</h1>
+                    <p class="authTagline">Has entrado con Google. Este es el nombre que verán tus rivales.</p>
+                    <form id="googleSignup">
+                        <label class="field" for="googleUsername">
+                            <span class="fieldLabel">Nombre público</span>
+                            <input id="googleUsername" autocomplete="username" minlength="3" maxlength="50" placeholder="Entre 3 y 50 caracteres" required>
+                        </label>
+                        <div id="googleSignupError" class="formError" role="alert"></div>
+                        <button class="btn btnPrimary btnBlock btnLg" type="submit">Crear cuenta y entrar</button>
+                        <button class="btn btnBlock" id="cancelGoogleSignup" type="button">Volver al acceso</button>
+                    </form>
                 </div>
             </div>
         </section>
@@ -329,7 +340,6 @@
                         </section>
                         <section class="panel">
                             <header class="panelHead"><h2 class="panelTitle panelTitleSm">Editar perfil</h2></header>
-                            <div id="googleLink" class="googleEntry"></div>
                             <form id="profileForm" novalidate>
                                 <label class="field">
                                     <span class="fieldLabel">Nombre de usuario</span>
@@ -345,6 +355,13 @@
                                 </label>
                                 <button type="submit" id="saveProfileBtn" class="btn btnPrimary">Guardar cambios</button>
                             </form>
+                            <div id="googleLinkBox" class="googleLinkBox" hidden>
+                                <div class="googleLinkInfo">
+                                    <span class="googleLinkTitle">Cuenta de Google</span>
+                                    <span id="googleLinkStatus" class="googleLinkStatus">Vincúlala para entrar con un solo clic.</span>
+                                </div>
+                                <div id="googleLink" class="googleEntry"></div>
+                            </div>
                         </section>
                     </div>
                 </section>

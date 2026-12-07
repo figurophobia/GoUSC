@@ -79,7 +79,7 @@ class ApiTest {
 
     private User newUser() throws Exception {
         String name = "api_" + UUID.randomUUID().toString().substring(0, 8);
-        return users.create(new User(null, name, "secret", null, null, null, null, null));
+        return users.create(new User(null, name, "secret", null, null, null, null, null, null));
     }
 
     /** Autentica la petición con un JWT real del usuario, como haría el frontend. */
@@ -205,6 +205,8 @@ class ApiTest {
                         .contentType(MediaType.APPLICATION_JSON).content(body("{'credential':'verified-link'}")))
                 .andExpect(status().isNoContent());
         assertTrue(userRepository.findByGoogleSubject("google-link-test").orElseThrow().getId().equals(existing.id()));
+        mvc.perform(get("/users/" + existing.id()).with(as(existing)))
+                .andExpect(jsonPath("$.googleLinked").value(true));
     }
 
     @Test
