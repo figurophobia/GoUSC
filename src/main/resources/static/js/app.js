@@ -527,7 +527,7 @@ const Board = (() => {
         // coordenadas A–T (sin I) y 1–N, con la fila 1 abajo
         if (coords) {
             ctx.fillStyle = 'rgba(70, 40, 12, .78)';
-            ctx.font = `600 ${Math.max(8, Math.round(m.cell * 0.32))}px "Noto Sans", system-ui, sans-serif`;
+            ctx.font = `600 ${Math.max(8, Math.round(m.cell * 0.32))}px "Outfit", system-ui, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             const off = m.pad * 0.5;
@@ -698,7 +698,7 @@ const Board = (() => {
 
 function applyTheme() {
     document.documentElement.dataset.theme = prefs.theme;
-    document.querySelector('meta[name="theme-color"]').content = prefs.theme === 'light' ? '#f1ede5' : '#161512';
+    document.querySelector('meta[name="theme-color"]').content = prefs.theme === 'light' ? '#e4ddcf' : '#161512';
     $('themeToggle').innerHTML = icon(prefs.theme === 'light' ? 'moon' : 'sun');
     $('themeToggle').title = prefs.theme === 'light' ? 'Tema oscuro' : 'Tema claro';
 }

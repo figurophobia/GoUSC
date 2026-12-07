@@ -15,8 +15,8 @@
 
 /* ------------------------------------------------------------ 1. Tokens -- */
 :root {
-    --font: "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-display: "Shippori Mincho", "Noto Serif JP", Georgia, serif;
+    --font: "Outfit", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-display: "Unbounded", "Shippori Mincho", "Noto Serif JP", system-ui, sans-serif;
 
     --r-sm: 6px;
     --r: 10px;
@@ -32,8 +32,12 @@
 :root,
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #161512;
-    --bg-pattern: rgba(255, 240, 220, .025);
+    --bg: #131210;
+    --bg-pattern: rgba(255, 240, 220, .055);
+    /* Luz cálida arriba y viñeta abajo: el fondo tiene profundidad en vez de ser negro plano */
+    --bg-glow:
+        radial-gradient(1100px 520px at 50% -120px, rgba(200, 70, 59, .2), transparent 70%),
+        radial-gradient(900px 600px at 100% 100%, rgba(217, 166, 70, .07), transparent 70%);
     --panel: #262421;
     --panel-2: #2e2b28;
     --panel-3: #36332f;
@@ -61,31 +65,33 @@
 
 :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #f1ede5;
-    --bg-pattern: rgba(80, 55, 25, .045);
+    /* Contraste reforzado: el fondo se separa de los paneles y los grises se leen bien */
+    --bg: #e4ddcf;
+    --bg-pattern: rgba(80, 55, 25, .06);
+    --bg-glow: linear-gradient(transparent, transparent), linear-gradient(transparent, transparent);
     --panel: #fffdf9;
-    --panel-2: #f7f3ec;
-    --panel-3: #efe9df;
-    --line: #e1d9cc;
-    --line-soft: #ebe5da;
-    --text: #2b2620;
-    --text-2: #6c645a;
-    --text-3: #998f83;
-    --hover: rgba(80, 55, 25, .05);
+    --panel-2: #f3ede3;
+    --panel-3: #e8e0d2;
+    --line: #cfc3b0;
+    --line-soft: #e0d7c8;
+    --text: #1f1a15;
+    --text-2: #564e44;
+    --text-3: #72685c;
+    --hover: rgba(80, 55, 25, .07);
 
     --accent: var(--seal);
-    --accent-soft: rgba(200, 70, 59, .1);
-    --good: #4f8a1f;
-    --good-soft: rgba(79, 138, 31, .12);
-    --bad: #c2453a;
-    --bad-soft: rgba(194, 69, 58, .1);
-    --info: #2f74b5;
-    --info-soft: rgba(47, 116, 181, .1);
-    --warn: #b77a14;
-    --warn-soft: rgba(183, 122, 20, .12);
+    --accent-soft: rgba(200, 70, 59, .15);
+    --good: #3f7516;
+    --good-soft: rgba(79, 138, 31, .17);
+    --bad: #b23a30;
+    --bad-soft: rgba(194, 69, 58, .14);
+    --info: #24649f;
+    --info-soft: rgba(47, 116, 181, .15);
+    --warn: #94600a;
+    --warn-soft: rgba(183, 122, 20, .18);
 
-    --shadow: 0 1px 2px rgba(60, 40, 15, .08), 0 8px 24px rgba(60, 40, 15, .08);
-    --shadow-lg: 0 24px 60px rgba(60, 40, 15, .18);
+    --shadow: 0 1px 2px rgba(60, 40, 15, .12), 0 8px 24px rgba(60, 40, 15, .12);
+    --shadow-lg: 0 24px 60px rgba(60, 40, 15, .24);
 }
 
 /* -------------------------------------------------------------- 2. Base -- */
@@ -101,10 +107,12 @@ body {
     background-color: var(--bg);
     /* rejilla de goban casi invisible: la personalidad está en los detalles */
     background-image:
+        var(--bg-glow),
         linear-gradient(var(--bg-pattern) 1px, transparent 1px),
         linear-gradient(90deg, var(--bg-pattern) 1px, transparent 1px);
-    background-size: 44px 44px;
-    background-position: -1px -1px;
+    background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+    background-position: 0 0, 0 0, -1px -1px, -1px -1px;
+    background-attachment: fixed, fixed, scroll, scroll;
     -webkit-font-smoothing: antialiased;
     transition: background-color .25s var(--ease), color .25s var(--ease);
 }
@@ -565,6 +573,17 @@ input:focus {
     backdrop-filter: saturate(140%) blur(10px);
     border-bottom: 1px solid var(--line-soft);
 }
+/* En claro la cabecera es una barra blanca separada del fondo, no un velo beige */
+:root[data-theme="light"] .topbar {
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    border-bottom-color: var(--line);
+    box-shadow: 0 1px 2px rgba(60, 40, 15, .06), 0 6px 18px rgba(60, 40, 15, .07);
+}
+:root[data-theme="light"] .navBtn { color: #4a4239; }
+:root[data-theme="light"] .navBtn:hover,
+:root[data-theme="light"] .navBtn.active { color: var(--text); background: var(--panel-2); }
+:root[data-theme="light"] .topActions .iconBtn { color: #4a4239; }
+:root[data-theme="light"] .userChip { background: var(--panel-2); border-color: var(--line); }
 .topbarInner {
     display: flex;
     align-items: center;
