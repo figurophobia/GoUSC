@@ -1152,10 +1152,14 @@ async function loadGames(force) {
 }
 
 const LOBBY_FILTERS = {
-    open: g => g.status === 'WAITING',
+    open: g => g.status === 'WAITING' && (!g.reservedFor || isMineGame(g) || isReservedForMe(g)),
     live: g => g.status === 'ACTIVE',
     done: g => g.status === 'FINISHED' || g.status === 'ABANDONED'
 };
+
+function isReservedForMe(g) {
+    return !!(g.reservedFor && state.user && g.reservedFor.id === state.user.id);
+}
 
 function isMineGame(g) {
     const me = state.user && state.user.id;
@@ -1196,7 +1200,7 @@ function renderGames() {
             const mine = isMineGame(g);
             const canJoin = g.status === 'WAITING' && !g.matchmaking && !mine && g.blackPlayer && g.blackPlayer.id !== me;
             let action;
-            if (canJoin) action = `<button class="btn btnPrimary btnSm" data-action="join" data-id="${esc(g.id)}" type="button">${icon('play')}Unirse</button>`;
+            if (canJoin) action = `<button class="btn btnPrimary btnSm" data-action="join" data-id="${esc(g.id)}" type="button">${icon('play')}${isReservedForMe(g) ? 'Aceptar revancha' : 'Unirse'}</button>`;
             else if (mine && (g.status === 'WAITING' || g.status === 'ACTIVE')) action = `<button class="btn btnGood btnSm" data-action="view" data-id="${esc(g.id)}" type="button">Continuar</button>`;
             else action = `<button class="btn btnGhost btnSm" data-action="view" data-id="${esc(g.id)}" type="button">${icon('eye')}Ver</button>`;
             const owner = g.blackPlayer ? g.blackPlayer.username : '?';
@@ -1205,7 +1209,7 @@ function renderGames() {
                     ${avatar(owner, 'avatarSm')}
                     <div class="grNames">
                         ${playerLine(g.blackPlayer, 'B', '—')}
-                        ${playerLine(g.whitePlayer, 'W', 'esperando rival…')}
+                        ${playerLine(g.whitePlayer, 'W', g.reservedFor ? `revancha para ${g.reservedFor.username}` : 'esperando rival…')}
                     </div>
                 </div>
                 <span class="grSize">${esc(SIZE_LABEL[g.boardSize] || g.boardSize)}</span>
@@ -1912,7 +1916,15 @@ function applyGame(g) {
         }
         if (prev.status === 'WAITING' && g.status === 'ACTIVE') {
             Sound.chime(true);
-            toast('success', `${g.whitePlayer ? g.whitePlayer.username : 'Tu rival'} se ha unido. Empiezan negras.`, '¡Rival encontrado!');
+            const rival = g.whitePlayer ? g.whitePlayer.username : 'Tu rival';
+            if (g.rematchOf) toast('success', `${rival} ha aceptado. Empiezan negras.`, '¡Revancha!');
+            else toast('success', `${rival} se ha unido. Empiezan negras.`, '¡Rival encontrado!');
+        }
+        if (prev.status === 'WAITING' && g.status === 'ABANDONED' && g.reservedFor && !g.whitePlayer
+                && mine === 'BLACK') {
+            toast('info', `${g.reservedFor.username} no quiere la revancha esta vez.`, 'Revancha rechazada');
+            const back = g.rematchOf;
+            if (back) setTimeout(() => { if (state.gameId === String(g.id)) openGame(back); }, 1400);
         }
         if (prev.status === 'ACTIVE' && (g.status === 'FINISHED' || g.status === 'ABANDONED')) {
             if (mine && g.winner) hankoPending = true;
@@ -1956,6 +1968,9 @@ function applyGame(g) {
         $('countOverlay').hidden = true;
     }
 
+    // --- revancha: estado de la oferta (si la hay) y botones de fin de partida
+    syncRematch(g, mine);
+
     // --- sello de victoria o derrota, cuando termina el recuento
     if (hankoPending) {
         hankoPending = false;
@@ -1976,6 +1991,94 @@ function applyGame(g) {
     drawBoard();
 }
 
+/* ------------------------------------------------ revancha y nueva partida --- */
+
+const rematch = { forGame: null, offer: null, notified: null };
+
+/** Consulta la oferta de revancha de la partida terminada y avisa si te la ofrecen. */
+async function syncRematch(g, mine) {
+    if (rematch.forGame !== String(g.id)) { rematch.forGame = String(g.id); rematch.offer = null; }
+    const ended = g.status === 'FINISHED' || g.status === 'ABANDONED';
+    if (!ended || !mine || !g.rematchId) { renderRematchActions(); return; }
+    try {
+        const offer = await apiFetch(`/games/${g.rematchId}`);
+        if (state.gameId !== String(g.id)) return;
+        rematch.offer = offer;
+        if (offer.status === 'WAITING' && isReservedForMe(offer) && rematch.notified !== offer.id) {
+            rematch.notified = offer.id;
+            Sound.chime(true);
+            toast('info', `${offer.blackPlayer.username} te ofrece la revancha.`, '¿Revancha?');
+        }
+    } catch (err) { console.error(err); }
+    renderRematchActions();
+}
+
+function renderRematchActions() {
+    const g = state.game;
+    if (!g) return;
+    const html = rematchActionsHtml(g, myColor(g));
+    document.querySelectorAll('[data-rematch-box]').forEach(box => { box.innerHTML = html; });
+}
+
+function rematchActionsHtml(g, mine) {
+    const ended = g.status === 'FINISHED' || g.status === 'ABANDONED';
+    if (!ended || !mine || !g.whitePlayer) return '';
+    const r = rematch.forGame === String(g.id) ? rematch.offer : null;
+    const btn = (act, cls, label, ic) =>
+        `<button class="btn ${cls}" type="button" data-rematch-act="${act}">${ic ? icon(ic) : ''}${label}</button>`;
+    const newLabel = `Nueva ${SIZE_LABEL[g.boardSize]}<small>${MODE_LABEL[g.mode]}</small>`;
+
+    if (r && r.status === 'WAITING' && isReservedForMe(r)) {
+        return `<div class="rematchNote"><b>${esc(r.blackPlayer.username)}</b> te ofrece la revancha</div>
+            ${btn('accept', 'btnPrimary', 'Aceptar', 'play')}${btn('decline', 'btnGhost', 'Rechazar', 'x')}`;
+    }
+    if (r && r.status === 'WAITING') {
+        return `<div class="rematchNote">Revancha ofrecida a <b>${esc(r.reservedFor ? r.reservedFor.username : 'tu rival')}</b></div>
+            ${btn('goto', 'btnGhost rematchWide', 'Ir a la sala', 'eye')}`;
+    }
+    if (r && r.whitePlayer) {
+        return `<div class="rematchNote">La revancha ya ha empezado</div>${btn('goto', 'btnPrimary rematchWide', 'Ir a la revancha', 'play')}`;
+    }
+    const declined = r && r.status === 'ABANDONED' ? '<div class="rematchNote">La revancha anterior se rechazó</div>' : '';
+    return `${declined}${btn('new', 'btnGhost', newLabel)}${btn('rematch', 'btnPrimary', 'Revancha', 'refresh')}`;
+}
+
+document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-rematch-act]');
+    if (!b || !state.game) return;
+    e.stopPropagation();
+    const g = state.game;
+    const act = b.dataset.rematchAct;
+    document.querySelectorAll('[data-rematch-act]').forEach(x => { x.disabled = true; });
+    try {
+        if (act === 'new') {
+            const quick = g.mode === 'RANKED' && g.boardSize === 'NINE';
+            const created = quick
+                ? await apiFetch('/games/matchmaking', { method: 'POST' })
+                : await apiFetch('/games', { method: 'POST', body: JSON.stringify({ boardSize: g.boardSize, mode: g.mode }) });
+            closeHanko(true);
+            Sound.stone();
+            await openGame(created.id);
+        } else if (act === 'rematch' || act === 'accept') {
+            const offer = await apiFetch(`/games/${g.id}/rematch`, { method: 'POST' });
+            closeHanko(true);
+            if (offer.status === 'ACTIVE') Sound.chime(true);
+            await openGame(offer.id);
+        } else if (act === 'decline' && rematch.offer) {
+            await apiFetch(`/games/${rematch.offer.id}/players/${state.user.id}`, { method: 'DELETE' });
+            toast('info', 'Has rechazado la revancha.', 'Revancha');
+            rematch.offer = { ...rematch.offer, status: 'ABANDONED' };
+            renderRematchActions();
+        } else if (act === 'goto' && rematch.offer) {
+            closeHanko(true);
+            await openGame(rematch.offer.id);
+        }
+    } catch (err) {
+        toast('error', err.message, err.title || 'No se pudo completar');
+        renderRematchActions();
+    }
+});
+
 /* ------------------------------------------------ sello de fin de partida --- */
 
 let hankoPending = false;
@@ -1984,7 +2087,8 @@ let hankoSeed = 1;
 /**
  * Al terminar tu partida, un sello (hanko) cae sobre una tarjeta de papel:
  * 勝 en bermellón si ganas y 負 en tinta negra si pierdes. El sello sale gastado,
- * con la tinta desigual, y salpica unas gotas al golpear. Se cierra solo, con un clic o con Esc.
+ * con la tinta desigual, y salpica unas gotas al golpear. Lleva los botones de revancha y
+ * partida nueva; se cierra con la X, con Esc o pulsando fuera de la tarjeta.
  */
 function showHanko(g, mine) {
     closeHanko(true);
@@ -2029,12 +2133,16 @@ function showHanko(g, mine) {
                 <span>${esc(reason)}</span>
                 ${elo}
             </div>
+            <div class="hankoActions" data-rematch-box>${rematchActionsHtml(g, mine)}</div>
+            <button class="hankoClose" type="button" aria-label="Cerrar y ver el tablero">${icon('x')}</button>
         </div>
-        <span class="hankoHint">Pulsa para ver el tablero</span>`;
+        <span class="hankoHint">Pulsa fuera de la tarjeta para ver el tablero</span>`;
     document.body.appendChild(stage);
-    stage.addEventListener('click', () => closeHanko());
+    // fuera de la tarjeta o en la X se cierra; dentro, los botones hacen lo suyo
+    stage.addEventListener('click', e => {
+        if (!e.target.closest('.hankoPaper') || e.target.closest('.hankoClose')) closeHanko();
+    });
     hankoState.stage = stage;
-    hankoState.timer = setTimeout(() => closeHanko(), 6500);
 
     // el golpe: sonido, salpicadura de tinta y un temblor de la tarjeta
     const impact = reduceMotion ? 0 : 840;
@@ -2154,8 +2262,8 @@ function renderPlayerCard(el, g, color) {
     el.innerHTML = `
         <span class="stone ${color === 'BLACK' ? 'stone--b' : 'stone--w'}"></span>
         <div class="pcInfo">
-            <span class="pcName">${p ? esc(p.username) : 'Esperando rival…'}${isMe ? '<small>(tú)</small>' : ''}</span>
-            <span class="pcMeta">${p ? `ELO ${esc(p.elo)}` : 'Sala abierta'}${delta != null ? ` · <span class="eloDelta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)}</span>` : ''}${color === 'WHITE' ? ` · komi ${esc(g.komi)}` : ''}</span>
+            <span class="pcName">${p ? esc(p.username) : (g.reservedFor ? esc(g.reservedFor.username) : 'Esperando rival…')}${isMe ? '<small>(tú)</small>' : ''}</span>
+            <span class="pcMeta">${p ? `ELO ${esc(p.elo)}` : (g.reservedFor ? 'Invitado a la revancha' : 'Sala abierta')}${delta != null ? ` · <span class="eloDelta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)}</span>` : ''}${color === 'WHITE' ? ` · komi ${esc(g.komi)}` : ''}</span>
         </div>
         <div class="pcCaps" title="Piedras capturadas"><b>${esc(caps || 0)}</b><span>presas</span></div>`;
 }
@@ -2178,7 +2286,7 @@ function renderTurn(g, mine) {
         if (isMine) el.classList.add('mine');
         el.innerHTML = `<span class="stone ${black ? 'stone--b' : 'stone--w'}"></span>${isMine ? 'Te toca jugar' : `Turno de ${esc(p ? p.username : (black ? 'negras' : 'blancas'))}`}`;
     } else if (g.status === 'WAITING') {
-        el.textContent = 'Esperando a que se una un rival';
+        el.textContent = g.reservedFor ? `Esperando a que ${g.reservedFor.username} acepte` : 'Esperando a que se una un rival';
     } else {
         el.textContent = g.status === 'FINISHED' ? 'Partida terminada' : 'Partida abandonada';
     }
@@ -2239,6 +2347,7 @@ function renderResult(g, mine) {
         }
     }
     if (delta != null) html += `<div class="resultElo ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)} ELO</div>`;
+    html += `<div class="rematchActions" data-rematch-box>${rematchActionsHtml(g, mine)}</div>`;
     box.innerHTML = html;
 }
 
@@ -2249,8 +2358,10 @@ function renderOverlay(g, mine) {
     if (mine) {
         el.innerHTML = `<div class="overlayCard">
             <span class="waitingStones"><span class="stone stone--b"></span><span class="stone stone--w"></span><span class="stone stone--b"></span></span>
-            <div class="overlayTitle">Esperando rival…</div>
-            <div class="overlayText">${g.matchmaking
+            <div class="overlayTitle">${g.reservedFor ? 'Revancha ofrecida' : 'Esperando rival…'}</div>
+            <div class="overlayText">${g.reservedFor
+                ? `Esperando a que <b>${esc(g.reservedFor.username)}</b> acepte. Volvéis a jugar con el mismo tablero y modo; tú llevas negras.`
+                : g.matchmaking
                 ? 'Buscando un rival con un Elo parecido. Cuando aparezca, jugarás con negras.'
                 : `Tu sala <b>#${esc(g.id)}</b> aparece en el lobby. En cuanto alguien se una empezáis: tú juegas con negras.`}</div>
             <button class="btn btnGhost btnSm" id="cancelWaitBtn" type="button">${icon('x')}Cancelar sala</button>

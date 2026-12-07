@@ -103,6 +103,22 @@ public class GameController {
         return ResponseEntity.ok(games.join(id, userId));
     }
 
+    /**
+     * Revancha de una partida terminada: crea una sala reservada para el rival (201)
+     * o, si el rival ya la ofreció, la acepta y empieza la partida.
+     */
+    @PostMapping(path = "{id}/rematch", produces = MediaType.APPLICATION_JSON_VALUE)
+    @JsonView(Views.Public.class)
+    public ResponseEntity<Game> rematch(@PathVariable Long id, @AuthenticationPrincipal Long userId)
+            throws GameNotFoundException, GameStateException, NotAPlayerException, UserNotFoundException {
+        Game offer = games.rematch(id, userId);
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/games/{id}").buildAndExpand(offer.id()).toUri();
+        return offer.status() == com.usc.boardgames.gousc.model.entity.GameStatus.WAITING
+                ? ResponseEntity.created(location).body(offer)
+                : ResponseEntity.ok().location(location).body(offer);
+    }
+
     /** Abandonar una partida: cada jugador solo puede sacarse a sí mismo. */
     @DeleteMapping(path = "{id}/players/{userId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("#userId == principal")

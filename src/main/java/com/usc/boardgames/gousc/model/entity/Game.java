@@ -57,6 +57,19 @@ public class Game {
     @JoinColumn(name = "winner_id")
     private User winner;
 
+    /** Sala de revancha: solo este jugador puede unirse. En las salas normales es null. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reserved_for_id")
+    private User reservedFor;
+
+    /** En una revancha, la partida de la que viene. */
+    @Column
+    private Long rematchOf;
+
+    /** En una partida terminada, la revancha que se ha ofrecido (si la hay). */
+    @Column
+    private Long rematchId;
+
     @Column(nullable = false, columnDefinition = "text")
     private String boardState;
 

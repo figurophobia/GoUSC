@@ -18,13 +18,13 @@ import java.util.Optional;
 public interface GameRepository extends JpaRepository<Game, Long> {
 
     // Los jugadores son LAZY: el EntityGraph los trae en el mismo SELECT (evita N+1)
-    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner"})
+    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner", "reservedFor"})
     <S extends Game> Page<S> findAll(Example<S> example, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner"})
+    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner", "reservedFor"})
     Optional<Game> findById(Long id);
 
-    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner"})
+    @EntityGraph(attributePaths = {"blackPlayer", "whitePlayer", "winner", "reservedFor"})
     List<Game> findByBlackPlayerOrWhitePlayerOrderByCreatedAtDesc(User blackPlayer, User whitePlayer);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

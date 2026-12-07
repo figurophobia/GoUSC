@@ -1433,6 +1433,18 @@ input:focus {
 .resultScores { display: flex; justify-content: center; gap: 18px; font-size: 13.5px; color: var(--text-2); }
 .resultScores b { color: var(--text); font-variant-numeric: tabular-nums; }
 .resultElo { margin-top: 10px; font-weight: 700; }
+
+/* Revancha y nueva partida, en el resultado y en la tarjeta del sello */
+.rematchActions:not(:empty), .hankoActions:not(:empty) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 14px;
+}
+.rematchActions .btn, .hankoActions .btn { justify-content: center; gap: 6px; min-height: 40px; }
+.rematchActions .btn small, .hankoActions .btn small { margin-left: 4px; font-weight: 600; opacity: .7; }
+.rematchNote { grid-column: 1 / -1; font-size: 13px; color: var(--text-2); text-align: center; }
+.rematchWide { grid-column: 1 / -1; }
 .resultElo.up { color: var(--good); }
 .resultElo.down { color: var(--bad); }
 
@@ -1662,8 +1674,8 @@ input:focus {
     display: grid;
     justify-items: center;
     gap: 14px;
-    width: 300px;
-    padding: 34px 28px 26px;
+    width: 340px;
+    padding: 34px 26px 24px;
     border-radius: 6px;
     color: #2a241d;
     background: var(--washi-panel), linear-gradient(170deg, #fbf6ec, #efe5d3);
@@ -1738,6 +1750,28 @@ input:focus {
 .hankoCaption em { font-style: normal; font-weight: 700; font-size: 14px; }
 .hankoCaption em.up { color: #3f7516; }
 .hankoCaption em.down { color: #a52f26; }
+.hankoActions { width: 100%; }
+.hankoActions .rematchNote { color: #5c5348; }
+.hankoActions .btnGhost {
+    color: #2a241d;
+    background: rgba(255, 255, 255, .55);
+    border: 1px solid #d6cab5;
+}
+.hankoActions .btnGhost:hover { background: #fff; }
+.hankoActions .btnPrimary { animation: hankoFade .4s 1.2s both; }
+.hankoClose {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    color: #6a6054;
+}
+.hankoClose:hover { background: rgba(0, 0, 0, .06); color: #2a241d; }
+.hankoPaper { cursor: default; }
 .hankoHint {
     font-size: 12.5px;
     color: rgba(255, 248, 235, .7);

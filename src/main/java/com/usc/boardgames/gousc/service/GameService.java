@@ -80,7 +80,48 @@ public class GameService {
         if (game.getBlackPlayer().getId().equals(joinerId)) {
             throw new GameStateException(gameId, "Ya eres el jugador de las negras");
         }
+        if (game.getReservedFor() != null && !game.getReservedFor().getId().equals(joinerId)) {
+            throw new GameStateException(gameId, "Esta revancha está reservada para otro jugador");
+        }
         return activate(game, userService.entity(joinerId));
+    }
+
+    /**
+     * Ofrece la revancha de una partida terminada: crea una sala del mismo tamaño y modo
+     * que solo el rival puede aceptar. Si el rival ya la había ofrecido, pedirla la acepta;
+     * si quien la ofreció la vuelve a pedir, recibe la misma sala.
+     */
+    @Transactional
+    public com.usc.boardgames.gousc.model.dto.Game rematch(Long gameId, Long userId)
+            throws GameNotFoundException, GameStateException, NotAPlayerException, UserNotFoundException {
+        var game = findForUpdate(gameId);
+        if (game.getStatus() != GameStatus.FINISHED && game.getStatus() != GameStatus.ABANDONED) {
+            throw new GameStateException(gameId, "La partida todavía no ha terminado");
+        }
+        if (game.getWhitePlayer() == null) {
+            throw new GameStateException(gameId, "Esta partida no llegó a empezar");
+        }
+        colorOf(game, userId);   // solo los jugadores
+
+        if (game.getRematchId() != null) {
+            var offer = findForUpdate(game.getRematchId());
+            if (offer.getStatus() == GameStatus.WAITING) {
+                if (offer.getBlackPlayer().getId().equals(userId)) return com.usc.boardgames.gousc.model.dto.Game.from(offer);
+                return activate(offer, userService.entity(userId));
+            }
+            if (offer.getStatus() != GameStatus.ABANDONED || offer.getWhitePlayer() != null) {
+                return com.usc.boardgames.gousc.model.dto.Game.from(offer);   // ya se está jugando o se jugó
+            }
+            // la oferta anterior se rechazó o se canceló: se puede volver a ofrecer
+        }
+
+        var requester = userService.entity(userId);
+        var rival = game.getBlackPlayer().getId().equals(userId) ? game.getWhitePlayer() : game.getBlackPlayer();
+        var offer = gameRepository.save(new Game(game.getBoardSize(), game.getMode(), requester)
+                .setReservedFor(rival)
+                .setRematchOf(game.getId()));
+        game.setRematchId(offer.getId());
+        return changed(offer);
     }
 
     private com.usc.boardgames.gousc.model.dto.Game activate(
@@ -91,6 +132,11 @@ public class GameService {
 
     private com.usc.boardgames.gousc.model.dto.Game changed(Game game) {
         events.publishEvent(new GameEvents.Changed(game.getId()));
+        // quien sigue en la partida anterior ve al momento si la revancha se acepta o se cancela
+        // (solo antes de la primera jugada: luego ya no le interesa cada movimiento)
+        if (game.getRematchOf() != null && game.getMoveHistory().isEmpty()) {
+            events.publishEvent(new GameEvents.Changed(game.getRematchOf()));
+        }
         return com.usc.boardgames.gousc.model.dto.Game.from(game);
     }
 
@@ -100,6 +146,13 @@ public class GameService {
         var game = findForUpdate(gameId);
         if (game.getStatus() == GameStatus.FINISHED || game.getStatus() == GameStatus.ABANDONED) {
             throw new GameStateException(gameId, "La partida ya ha terminado");
+        }
+
+        // El rival invitado a una revancha la rechaza: la sala se cancela sin ganador
+        if (game.getStatus() == GameStatus.WAITING && game.getReservedFor() != null
+                && game.getReservedFor().getId().equals(userId)) {
+            game.setStatus(GameStatus.ABANDONED).setFinishedAt(LocalDateTime.now());
+            return changed(game);
         }
 
         StoneColor color;

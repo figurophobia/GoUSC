@@ -469,6 +469,77 @@ class ApiTest {
                 .andExpect(jsonPath("$.winner.id").value(white.id()));
     }
 
+    // ------------------------------------------------------------ revancha
+
+    /** Partida 9×9 terminada por abandono de las negras: la forma más corta de acabar una. */
+    private Game finishedGame(User black, User white) throws Exception {
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
+        return games.leave(g.id(), black.id());
+    }
+
+    @Test
+    void rematchIsReservedForTheRivalWhoAcceptsItByAskingToo() throws Exception {
+        User black = newUser(), white = newUser(), outsider = newUser();
+        Game g = finishedGame(black, white);
+
+        JsonNode offer = json.readTree(mvc.perform(post("/games/{id}/rematch", g.id()).with(as(black)))
+                .andExpect(status().isCreated())
+                .andExpect(header().exists("Location"))
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.boardSize").value("NINE"))
+                .andExpect(jsonPath("$.mode").value("CASUAL"))
+                .andExpect(jsonPath("$.blackPlayer.id").value(black.id()))
+                .andExpect(jsonPath("$.reservedFor.id").value(white.id()))
+                .andExpect(jsonPath("$.rematchOf").value(g.id()))
+                .andReturn().getResponse().getContentAsString());
+        long offerId = offer.get("id").asLong();
+
+        mvc.perform(get("/games/{id}", g.id()).with(as(black)))
+                .andExpect(jsonPath("$.rematchId").value(offerId));
+        // pedirla otra vez no crea otra sala
+        mvc.perform(post("/games/{id}/rematch", g.id()).with(as(black)))
+                .andExpect(jsonPath("$.id").value(offerId));
+        // nadie más puede colarse
+        mvc.perform(post("/games/{id}/players", offerId).with(as(outsider)))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/games/{id}/rematch", g.id()).with(as(outsider)))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/games/{id}/rematch", g.id()).with(as(white)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(offerId))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.whitePlayer.id").value(white.id()));
+    }
+
+    @Test
+    void rivalCanDeclineARematchAndItCanBeOfferedAgain() throws Exception {
+        User black = newUser(), white = newUser();
+        Game g = finishedGame(black, white);
+        Game offer = games.rematch(g.id(), white.id());
+
+        mvc.perform(delete("/games/{id}/players/{userId}", offer.id(), black.id()).with(as(black)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ABANDONED"))
+                .andExpect(jsonPath("$.winner").doesNotExist());
+
+        mvc.perform(post("/games/{id}/rematch", g.id()).with(as(black)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(not(is(offer.id().intValue()))))
+                .andExpect(jsonPath("$.reservedFor.id").value(white.id()));
+    }
+
+    @Test
+    void rematchNeedsAFinishedGame() throws Exception {
+        User black = newUser(), white = newUser();
+        Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
+        games.join(g.id(), white.id());
+
+        mvc.perform(post("/games/{id}/rematch", g.id()).with(as(black)))
+                .andExpect(status().isConflict());
+    }
+
     @Test
     void friendshipIsAcceptedWithJsonPatchByTheAddresseeOnly() throws Exception {
         User requester = newUser(), addressee = newUser();
