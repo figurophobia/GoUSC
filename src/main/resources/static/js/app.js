@@ -1140,8 +1140,16 @@ async function loadGames(force) {
     if (inflight.games) return;
     inflight.games = true;
     try {
-        const games = await apiFetch('/games?size=100');
-        state.games = (games && games.content) || [];
+        // Las salas abiertas y las partidas en juego se piden por estado: con muchas partidas,
+        // una sala antigua no estaría entre las 100 más recientes. De las terminadas basta con las últimas.
+        const pages = await Promise.all([
+            apiFetch('/games?status=WAITING&size=100'),
+            apiFetch('/games?status=ACTIVE&size=100'),
+            apiFetch('/games?size=100')
+        ]);
+        const byId = new Map();
+        for (const page of pages) for (const g of (page && page.content) || []) byId.set(g.id, g);
+        state.games = [...byId.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || b.id - a.id);
         const json = JSON.stringify(state.games);
         if (force || json !== lastGamesJson) {
             lastGamesJson = json;
