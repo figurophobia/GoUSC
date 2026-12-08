@@ -388,7 +388,11 @@ class ApiTest {
         Game g = games.create(black.id(), BoardSize.NINE, GameMode.CASUAL);
         mvc.perform(get("/users/{id}/games", black.id()).with(as(newUser())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(g.id()));
+                .andExpect(jsonPath("$[0].id").value(g.id()))
+                // el historial es un resumen: el tablero se pide al abrir la partida
+                .andExpect(jsonPath("$[0].boardSize").value("NINE"))
+                .andExpect(jsonPath("$[0].boardState").doesNotExist())
+                .andExpect(jsonPath("$[0].moveHistory").doesNotExist());
     }
 
     // ------------------------------------------------------- mensajes

@@ -49,8 +49,9 @@ public class UserController {
         return ResponseEntity.ok(own ? user : user.withoutEmail());
     }
 
+    /** Historial del perfil: resumen de cada partida (el tablero se pide al abrirla). */
     @GetMapping(path = "{id}/games", produces = MediaType.APPLICATION_JSON_VALUE)
-    @JsonView(Views.Public.class)
+    @JsonView(Views.Summary.class)
     public ResponseEntity<List<Game>> games(@PathVariable Long id) throws UserNotFoundException {
         return ResponseEntity.ok(games.listByUser(id));
     }
