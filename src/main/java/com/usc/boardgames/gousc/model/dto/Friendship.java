@@ -14,8 +14,8 @@ public record Friendship(
     public static Friendship from(com.usc.boardgames.gousc.model.entity.Friendship friendship) {
         return new Friendship(
                 friendship.getId(),
-                User.from(friendship.getRequester()),
-                User.from(friendship.getAddressee()),
+                User.publicFrom(friendship.getRequester()),
+                User.publicFrom(friendship.getAddressee()),
                 friendship.getStatus(),
                 friendship.getCreatedAt()
         );

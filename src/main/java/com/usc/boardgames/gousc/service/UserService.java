@@ -65,7 +65,7 @@ public class UserService implements UserDetailsService, UserDetailsPasswordServi
     }
 
     public Page<User> get(PageRequest page) {
-        return userRepository.findAll(page).map(User::from);
+        return userRepository.findAll(page).map(User::publicFrom);
     }
 
     /**

@@ -442,6 +442,32 @@ class ApiTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void emailIsOnlyShownToItsOwnerOrAnAdmin() throws Exception {
+        User owner = newUser(), other = newUser(), admin = newUser();
+        userRepository.findById(owner.id()).orElseThrow().setEmail("privado@usc.gal");
+        userRepository.findById(admin.id()).orElseThrow().setAdmin(true);
+
+        mvc.perform(get("/users/{id}", owner.id()).with(as(owner)))
+                .andExpect(jsonPath("$.email").value("privado@usc.gal"));
+        mvc.perform(get("/users/{id}", owner.id()).with(as(admin)))
+                .andExpect(jsonPath("$.email").value("privado@usc.gal"));
+        mvc.perform(get("/users/{id}", owner.id()).with(as(other)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(owner.username()))
+                .andExpect(jsonPath("$.email").doesNotExist());
+
+        String created = mvc.perform(post("/games").with(as(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("{'boardSize':'NINE','mode':'CASUAL'}")))
+                .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+        mvc.perform(get(created).with(as(other)))
+                .andExpect(jsonPath("$.blackPlayer.username").value(owner.username()))
+                .andExpect(jsonPath("$.blackPlayer.email").doesNotExist());
+        mvc.perform(get("/users").param("size", "100").param("sort", "-createdAt").with(as(other)))
+                .andExpect(jsonPath("$.content[*].email").isEmpty());
+    }
+
     // ------------------------------------------------------ diseño REST
 
     @Test

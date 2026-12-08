@@ -13,8 +13,8 @@ public record Message(
     public static Message from(com.usc.boardgames.gousc.model.entity.Message message) {
         return new Message(
                 message.getId(),
-                User.from(message.getSender()),
-                message.getRecipient() != null ? User.from(message.getRecipient()) : null,
+                User.publicFrom(message.getSender()),
+                message.getRecipient() != null ? User.publicFrom(message.getRecipient()) : null,
                 message.getGame() != null ? message.getGame().getId() : null,
                 message.getContent(),
                 message.getCreatedAt()

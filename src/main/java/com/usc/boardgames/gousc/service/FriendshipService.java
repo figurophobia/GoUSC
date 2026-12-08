@@ -105,7 +105,7 @@ public class FriendshipService {
                         entity, FriendshipStatus.ACCEPTED)
                 .stream()
                 .map(f -> f.getRequester().getId().equals(entity.getId()) ? f.getAddressee() : f.getRequester())
-                .map(User::from)
+                .map(User::publicFrom)
                 .toList();
     }
 

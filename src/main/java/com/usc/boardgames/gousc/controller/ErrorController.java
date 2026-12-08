@@ -52,7 +52,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
         error.setTitle("Usuario ya existente");
         return ErrorResponse.builder(ex, error)
                 .header(HttpHeaders.LOCATION, MvcUriComponentsBuilder
-                        .fromMethodName(UserController.class, "get", ex.getUser().getId())
+                        .fromMethodName(UserController.class, "get", ex.getUser().getId(), null)
                         .build().toUriString())
                 .build();
     }

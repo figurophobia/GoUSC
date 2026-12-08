@@ -15,6 +15,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -40,8 +41,12 @@ public class UserController {
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(Views.Public.class)
-    public ResponseEntity<User> get(@PathVariable Long id) throws UserNotFoundException {
-        return ResponseEntity.ok(users.get(id));
+    public ResponseEntity<User> get(@PathVariable Long id, Authentication auth) throws UserNotFoundException {
+        User user = users.get(id);
+        // El email solo lo ve su dueño o un administrador
+        boolean own = id.equals(auth.getPrincipal())
+                || auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ResponseEntity.ok(own ? user : user.withoutEmail());
     }
 
     @GetMapping(path = "{id}/games", produces = MediaType.APPLICATION_JSON_VALUE)
