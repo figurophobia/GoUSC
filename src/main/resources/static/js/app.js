@@ -72,6 +72,11 @@ function setAvatar(el, name) {
     el.style.setProperty('--hue', hue(name));
 }
 
+/** Números con coma decimal, como se escriben en castellano (6,5). */
+function fmtNum(n) {
+    return n == null ? '' : String(n).replace('.', ',');
+}
+
 function fmtDate(iso) {
     if (!iso) return '-';
     const d = new Date(iso);
@@ -1662,7 +1667,7 @@ function renderHistory() {
         const badge = historyBadge(g, me);
         const delta = g.mode === 'RANKED' ? (isBlack ? g.eloChangeBlack : g.eloChangeWhite) : null;
         const score = g.status === 'FINISHED' && g.finalScoreBlack != null
-            ? `<span>${esc(g.finalScoreBlack)} – ${esc(g.finalScoreWhite)}</span>` : '';
+            ? `<span>${esc(fmtNum(g.finalScoreBlack))} – ${esc(fmtNum(g.finalScoreWhite))}</span>` : '';
         return `<div class="itemRow">
             <span class="resultBadge resultBadge--${badge.cls}" title="${esc(badge.label)}">${badge.text}</span>
             <div class="itemInfo">
@@ -2104,7 +2109,7 @@ function showHanko(g, mine) {
     const delta = g.mode === 'RANKED' && mine ? (mine === 'BLACK' ? g.eloChangeBlack : g.eloChangeWhite) : null;
     let reason;
     if (g.status === 'ABANDONED') reason = won ? 'Tu rival ha abandonado' : 'Has abandonado la partida';
-    else if (g.finalScoreBlack != null) reason = `por ${Math.abs(g.finalScoreWhite - g.finalScoreBlack)} puntos`;
+    else if (g.finalScoreBlack != null) reason = `por ${fmtNum(Math.abs(g.finalScoreWhite - g.finalScoreBlack))} puntos`;
     else reason = '';
     const elo = delta != null ? `<em class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)} ELO</em>` : '';
     const s1 = hankoSeed++, s2 = hankoSeed++;
@@ -2271,7 +2276,7 @@ function renderPlayerCard(el, g, color) {
         <span class="stone ${color === 'BLACK' ? 'stone--b' : 'stone--w'}"></span>
         <div class="pcInfo">
             <span class="pcName">${p ? esc(p.username) : (g.reservedFor ? esc(g.reservedFor.username) : 'Esperando rival…')}${isMe ? '<small>(tú)</small>' : ''}</span>
-            <span class="pcMeta">${p ? `ELO ${esc(p.elo)}` : (g.reservedFor ? 'Invitado a la revancha' : 'Sala abierta')}${delta != null ? ` · <span class="eloDelta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)}</span>` : ''}${color === 'WHITE' ? ` · komi ${esc(g.komi)}` : ''}</span>
+            <span class="pcMeta">${p ? `ELO ${esc(p.elo)}` : (g.reservedFor ? 'Invitado a la revancha' : 'Sala abierta')}${delta != null ? ` · <span class="eloDelta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${esc(delta)}</span>` : ''}${color === 'WHITE' ? ` · komi ${esc(fmtNum(g.komi))}` : ''}</span>
         </div>
         <div class="pcCaps" title="Piedras capturadas"><b>${esc(caps || 0)}</b><span>presas</span></div>`;
 }
@@ -2348,9 +2353,9 @@ function renderResult(g, mine) {
         if (g.status === 'FINISHED' && g.finalScoreBlack != null) {
             const diff = Math.abs(g.finalScoreWhite - g.finalScoreBlack);
             html += `<div class="resultScores">
-                <span><span class="stone stone--b"></span> <b>${esc(g.finalScoreBlack)}</b></span>
-                <span><span class="stone stone--w"></span> <b>${esc(g.finalScoreWhite)}</b></span>
-                <span>por ${esc(diff)} pts</span>
+                <span><span class="stone stone--b"></span> <b>${esc(fmtNum(g.finalScoreBlack))}</b></span>
+                <span><span class="stone stone--w"></span> <b>${esc(fmtNum(g.finalScoreWhite))}</b></span>
+                <span>por ${esc(fmtNum(diff))} pts</span>
             </div>`;
         }
     }
@@ -3147,9 +3152,8 @@ const LESSONS = [
             const t = LocalGo.territory(ls.board, 9);
             const b = t.B.length;
             const w = t.W.length + 6.5;
-            const fmt = (n) => String(n).replace('.', ',');
-            return `Negro: <b>${b}</b> de territorio. Blanco: <b>${t.W.length}</b> + 6,5 de komi = <b>${fmt(w)}</b>.
-                Gana ${b > w ? 'negro' : 'blanco'} por ${fmt(Math.abs(b - w))} puntos.`;
+            return `Negro: <b>${b}</b> de territorio. Blanco: <b>${t.W.length}</b> + 6,5 de komi = <b>${fmtNum(w)}</b>.
+                Gana ${b > w ? 'negro' : 'blanco'} por ${fmtNum(Math.abs(b - w))} puntos.`;
         }
     },
     {
