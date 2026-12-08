@@ -10,8 +10,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..800&family=Unbounded:wght@500..900&display=swap" rel="stylesheet">
-    <!-- Solo los kanji del logo, la portada y los sellos de fin de partida: Unbounded no tiene caracteres japoneses -->
-    <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&text=%E5%9B%B2%E7%A2%81%E8%AB%BA%E5%8B%9D%E8%B2%A0&display=swap" rel="stylesheet">
+    <!-- Solo los kanji del logo, la portada, la partida rápida y los sellos de fin de partida: Unbounded no tiene caracteres japoneses -->
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&text=%E5%9B%B2%E7%A2%81%E8%AB%BA%E5%8B%9D%E8%B2%A0%E7%A8%BD%E5%8F%A4&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
     <script>
         /* aplica el tema guardado antes de pintar (evita el parpadeo) */
@@ -169,13 +169,13 @@
                     <div class="lobbyGrid">
                         <div class="lobbyMain">
                             <section class="panel quickPanel">
-                                <header class="panelHead">
-                                    <h2 class="panelTitle">Partida rápida</h2>
-                                    <span class="panelSub">Elige tablero y modo: la partida se crea al instante</span>
-                                </header>
-                                <div class="matchmakingEntry">
+                                <header class="panelHead panelHeadRow quickHead">
+                                    <div>
+                                        <h2 class="panelTitle">Partida rápida</h2>
+                                        <span class="panelSub">Elige tablero y modo: la partida se crea al instante</span>
+                                    </div>
                                     <button class="btn btnPrimary" id="matchmakingBtn" type="button">Buscar rival · 9×9 competitivo</button>
-                                </div>
+                                </header>
                                 <div class="poolGrid" id="poolGrid">
                                     <button class="pool" data-size="NINE" data-mode="CASUAL" type="button"><span class="poolSize">9×9</span><span class="poolMode">Casual</span></button>
                                     <button class="pool" data-size="THIRTEEN" data-mode="CASUAL" type="button"><span class="poolSize">13×13</span><span class="poolMode">Casual</span></button>

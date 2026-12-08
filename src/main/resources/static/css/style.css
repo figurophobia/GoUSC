@@ -705,6 +705,27 @@ input:focus {
 .panel + .panel { margin-top: 16px; }
 
 .panelHead { margin-bottom: 14px; }
+
+/* Partida rápida: "Buscar rival" arriba a la derecha y 稽古 (keiko, "práctica") de fondo */
+.quickPanel { position: relative; overflow: hidden; isolation: isolate; }
+.quickPanel::before {
+    content: "稽古";
+    position: absolute;
+    top: -.18em;
+    right: 34%;
+    z-index: -1;
+    font: 800 118px/1 "Shippori Mincho", "Noto Serif JP", serif;
+    letter-spacing: -.04em;
+    color: var(--accent);
+    opacity: .09;
+    pointer-events: none;
+}
+:root[data-theme="light"] .quickPanel::before { opacity: .11; }
+.quickHead { align-items: flex-start; flex-wrap: wrap; }
+.quickHead #matchmakingBtn { flex: none; }
+@media (max-width: 640px) {
+    .quickPanel::before { right: -4%; font-size: 92px; }
+}
 .panelHeadRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panelTitle {
     display: flex;
@@ -1792,10 +1813,6 @@ input:focus {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.matchmakingEntry {
-    padding-block: .75rem;
-}
-
 .replayControls:not([hidden]) {
     display: grid;
     gap: .5rem;
@@ -1829,6 +1846,6 @@ input:focus {
 }
 .googleLinkStatus .ic { width: 15px; height: 15px; }
 
-.matchmakingEntry, .replayControls {
+.replayControls {
     padding-inline: 1rem;
 }
